@@ -4,6 +4,8 @@ description = "Catalog engine that finds files existing on only one disk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [dependencies]
 anyhow = "1"

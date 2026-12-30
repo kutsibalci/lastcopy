@@ -1,121 +1,116 @@
 # lastcopy
 
-**Find the files you have only one copy of, before a disk dies.**
-lastcopy never changes, moves or deletes your files. It writes only when you
-make a backup, and then only adds copies to the folder you chose.
+**Hangi dosyalarının tek kopyası var? Diskin bozulmadan önce öğren.**
+
+[![CI](https://github.com/kutsibalci/lastcopy/actions/workflows/ci.yml/badge.svg)](https://github.com/kutsibalci/lastcopy/actions/workflows/ci.yml)
+[![Lisans: GPL v3](https://img.shields.io/badge/lisans-GPL--3.0-blue)](LICENSE)
+
+[English](README.en.md)
+
+lastcopy bilgisayarındaki ve harici disklerindeki dosyaları içeriğine göre karşılaştırır. Neyin yedeği var, neyin yok,
+gösterir. İstersen eksikleri yedekler. **Var olan dosyalarını silmez, taşımaz, değiştirmez.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
-  <img src="docs/light.png" alt="lastcopy, tek kopyası olan dosyaları gösteriyor">
+  <img src="docs/light.png" alt="Tek kopyalar ekranı: 11 dosyanın tek kopyası var, 32 dosya güvende">
 </picture>
 
-**Durum / Status:** 0.9, deneme sürümü. Önce önemsiz dosyalarla dene. / Early version, try it on unimportant files first.
+> [!NOTE]
+> Sürüm 0.9, deneme aşamasında. Önce önemsiz dosyalarla dene ve bir diski yalnızca lastcopy'nin sözüne güvenerek silme.
 
-## Türkçe
+## Özellikler
 
-lastcopy bilgisayarındaki ve harici disklerindeki dosyaları içeriğine göre karşılaştırır ve şunları yanıtlar:
+| | |
+|---|---|
+| **Tek kopyalar** | Yalnızca bir diskte duran dosyaları büyükten küçüğe listeler. |
+| **Silebilir miyim?** | Bir diskte taranan her şeyin başka bir diskte kopyası olup olmadığını söyler. |
+| **Aynı dosyalar** | Bir dosyanın kaç yerde ve hangi disklerde durduğunu gösterir. Adı farklı olsa da tanır. |
+| **Karşılaştır** | Bir diskin yedeğinde neyin eksik, neyin değişmiş olduğunu bulur. |
+| **Yedekle** | Klasör yapısını koruyarak kopyalar: her dosyadan 1 adet veya birebir kopya. |
+| **Kaldığı yerden devam** | Disk çekilir veya elektrik kesilirse hatırlar, disk takılınca kalanı kopyalar. |
+| **Koruma kuralları** | "Fotoğraflarım en az 2 diskte, farklı yerlerde olsun" dersin, eksikleri gösterir. |
+| **Sağlık kontrolü** | Sessizce bozulan dosyaları bulur, sağlam kopyanın yerini gösterir ve yanına geri getirir. |
 
-- Hangi dosyalarımın tek kopyası var?
-- Bu diskte taranan her şeyin başka bir diskte kopyası var mı?
-- Aynı dosya kaç yerde duruyor?
-- Bir diskin yedeğinde ne eksik, ne değişmiş?
-- Dosyalarım koyduğum kurala uygun korunuyor mu? ("Fotoğraflarım en az 2 diskte, farklı yerlerde")
-- Bir dosya sessizce bozulmuş mu, sağlam kopyası nerede?
+Ayrıca:
 
-İstersen eksikleri klasör yapısını bozmadan yedekler: her dosyadan 1 adet veya birebir kopya.
+- Taranan diskleri çıkarsan da listede kalır, takılı olmadan sorgulayabilirsin.
+- Aynı fiziksel diskin C: ve D: bölümlerini tek disk sayar. USB'nin harfi değişse de onu tanır (Windows).
+- OneDrive'da olup bilgisayara inmemiş dosyaları indirmez.
+- Türkçe ve İngilizce, açık ve koyu tema.
+- Hesap yok, reklam yok, veri toplama yok.
 
-### Windows'a kurma
+<p>
+  <img src="docs/protect.png" width="49%" alt="Koruma ekranı: fotoğraflar için en az 2 disk kuralı ve eksik dosyalar">
+  <img src="docs/health.png" width="49%" alt="Sağlık ekranı: bozulmuş olabilecek bir dosya ve sağlam kopyası">
+</p>
 
-`lastcopy-kurulum.exe` dosyasını çalıştır. Yönetici izni istemez, yalnızca senin hesabına kurar. Zaten kuruluysa
-aynı dosya "Yeniden kur" ve "Kaldır" seçeneklerini gösterir. Windows'taki Ayarlar › Uygulamalar listesinden de kaldırabilirsin.
-Kaldırırken kayıtların (disk listesi, kurallar) ayrıca işaretlemezsen silinmez.
+## Kurulum
 
-Kurmadan kullanmak için `lastcopy-app.exe` dosyasını doğrudan çalıştırabilirsin. Yanındaki `WebView2Loader.dll` aynı
-klasörde kalmalı.
+`lastcopy-kurulum.exe` dosyasını çalıştır. Yönetici izni istemez. Zaten kuruluysa aynı dosya "Yeniden kur" ve "Kaldır"
+seçeneklerini gösterir. Kaldırırken, ayrıca işaretlemezsen disk listen ve kuralların silinmez.
 
-Kaynaktan derlemek için [Rust](https://rustup.rs) ve Visual Studio C++ Build Tools gerekir:
+Kurulum dosyası henüz dijital imzalı değil, Windows "bilinmeyen yayımcı" uyarısı gösterebilir.
+
+<details>
+<summary>Kaynaktan derlemek</summary>
+
+[Rust](https://rustup.rs) gerekir. Windows'ta ayrıca Visual Studio C++ Build Tools, Linux'ta
+[Tauri'nin istediği paketler](https://tauri.app/start/prerequisites/) gerekir.
 
     cargo build --release -p lastcopy-app
 
-Kurulum dosyası [NSIS](https://nsis.sourceforge.io) ile yapılır, komut `installer/lastcopy.nsi` dosyasının başında.
+Kurulum dosyası [NSIS](https://nsis.sourceforge.io) ile yapılır, komut `installer/lastcopy.nsi` dosyasının başındadır.
+</details>
 
-### Yedekleme kuralları
+## İlk kullanım
 
-- Hedefteki hiçbir dosya silinmez, üzerine yazılmaz. Eski sürüm kalır, yenisi `ad (2).uzantı` olur.
-- "Her dosyadan 1 adet" tekrarları ve hedef diskte zaten olanları atlar, listelerini `lastcopy-duplicates.csv` dosyasına yazar.
-- Kopyalanan her dosya taramadaki içerikle karşılaştırılır, sonra hedef taranıp yeniden kontrol edilir.
-- Yedek yarım kalırsa (durdurma, çekilen disk, elektrik kesintisi) program hatırlar. Disk takılınca "Devam et" ile kalan dosyaları kopyalar.
-- Kısayollar ve dosya izinleri kopyalanmaz.
+1. **Disk veya klasör ekle**'ye bas, bilgisayarındaki önemli bir klasörü seç.
+2. Harici diskini tak, onu da ekle.
+3. **Tek kopyalar** sekmesinde yedeği olmayan dosyaları gör, **Yedekle** ile kopyala.
 
-### Sağlık kontrolü nasıl çalışır?
+## Güven
 
-Her dosya yeniden okunur. Boyutu ve tarihi aynı kaldığı hâlde içeriği değişen dosya "bozulmuş olabilir" diye
-işaretlenir. Bu dosyalar yedeğe kopyalanmaz ve kurallarda kopya sayılmaz. Bazı programlar (örneğin şifreli disk
-dosyaları) tarihi bilerek değiştirmez; böyle bir dosyada "değişikliği kabul et" de. İlk okumadan önce oluşan
-bozulma anlaşılamaz.
+Yedekleme hedefteki hiçbir dosyanın üzerine yazmaz. Aynı adda farklı bir dosya varsa yenisi `ad (2).uzantı` olur.
+Kopyalanan her dosyanın içeriği doğrulanır.
 
-"Sağlamını geri getir" düğmesi, sağlam kopyayı bozuk dosyanın yanına `ad (sağlam).uzantı` olarak koyar. Bozuk dosyaya
-dokunmaz.
+Bu söz her değişiklikte sınanır: [no_harm.rs](crates/core/tests/no_harm.rs) testi bütün özellikleri rastgele klasörlerde
+çalıştırır ve eski dosyaların değişmediğini kontrol eder. Ayrıntılar ve bilinen sınırlar: [SECURITY.md](SECURITY.md)
 
-### Komut satırı
+## Bilmen gerekenler
 
-Karşılaştırma ve yedekleme şimdilik yalnızca masaüstü uygulamasında.
+- Sonuçlar yalnızca eklediğin yerler için geçerlidir. Bir diski silmeden önce tamamını ekle ve diğer diskleri yeniden tara.
+- Hızlı tarama, tarihi ve boyutu değişmeyen dosyayı yeniden okumaz. Bozulmayı Sağlık kontrolü bulur.
+- İlk taramadan önce bozulmuş bir dosya anlaşılamaz.
+- Yeniden sıkıştırılmış fotoğraf (örneğin WhatsApp'tan gelen) farklı dosya sayılır.
+- Kısayollar, boş dosyalar, çöp kutusu ve `Thumbs.db` gibi sistem dosyaları karşılaştırılmaz.
+- macOS'ta aynı diskin farklı bölümleri tanınmaz.
+
+## Komut satırı
 
     cargo install --path crates/cli
 
     lastcopy add laptop ~/Belgeler
-    lastcopy add usb /media/ben/USB
-    lastcopy scan laptop
-    lastcopy scan usb --jobs 1     # mekanik diskte 1 daha hızlıdır
-    lastcopy status                # genel durum
-    lastcopy single                # tek kopyası olan dosyalar
-    lastcopy can-wipe usb          # bu diskteki her şey başka yerde var mı?
-
-Tarama bittikten sonra diski çıkarabilirsin; katalog bilgisayarında kalır.
-
-### Bilmen gerekenler
-
-- Karar yalnızca taranan klasörleri kapsar. Bir diski silmeden önce diskin tamamını ekle ve diğer diskleri yeniden tara.
-- Aynı diskteki iki kopya tek sayılır. Windows'ta aynı diskin C: ve D: gibi bölümleri tanınır. Linux'ta bölümler, şifreli diskler ve Btrfs alt birimleri de tanınır. macOS'ta ve birden çok diske yayılan Btrfs'te tanınmaz; ikisine de aynı `--disk` adını ver.
-- Tarih ve boyutu değişmeyen dosya yeniden okunmaz. Sessiz bozulmayı yakalamak için `scan --full` kullan.
-- Okunamayan dosyalar yedeklenmemiş sayılır. OneDrive'da olup indirilmemiş dosyalar da öyle; lastcopy onları indirmez.
-- Çöp kutusu, `System Volume Information`, `Thumbs.db`, `desktop.ini`, `.DS_Store` ve Btrfs'teki `.snapshots` alt birimi atlanır.
-- Kısayollar (symlink) ve boş dosyalar karşılaştırılmaz.
-- Yeniden sıkıştırılmış fotoğraf farklı dosya sayılır.
-
-## English
-
-On Windows, run the setup file; run it again to reinstall or remove lastcopy.
-To build the desktop app: `cargo build --release -p lastcopy-app`. Command line:
-
-    cargo install --path crates/cli
-    lastcopy add laptop ~/Documents
     lastcopy scan laptop
     lastcopy single
     lastcopy can-wipe laptop
 
-Verdicts cover scanned folders only. Copies on one disk count once. Partitions
-of one disk and Btrfs subvolumes are recognised on
-Windows and Linux; on macOS and multi-disk Btrfs give them the same `--disk`
-name. Unreadable and online-only files count as not backed up. Symlinks and
-empty files are not compared; recycle bins and system leftovers are skipped.
+Karşılaştırma, yedekleme ve kurallar şimdilik yalnızca masaüstü uygulamasında.
 
-The desktop app can also compare a disk with its backup, show every place a file
-is in, and back up with folders intact (one of each file, or an exact copy).
-Backups never delete or overwrite anything in the target.
+## Yol haritası
 
-Protection rules ("my photos on at least 2 disks, in different places") show what
-falls short. The health check reads every file again and flags files whose content
-changed although size and date did not, with the location of a healthy copy.
+- [ ] Dijital imza
+- [ ] Telefon ve Google Takeout arşivleri
+- [ ] Yeniden sıkıştırılmış fotoğrafları tanıma
+- [ ] Bulut depolama
 
-Güvenlik ve gizlilik / Security and privacy: [SECURITY.md](SECURITY.md)
+## Katkı
 
-## Yol haritası / Roadmap
-
-1. Telefon ve Google Takeout arşivleri
-2. Bulut depolama
-3. Yeniden sıkıştırılmış fotoğraflar için benzerlik
+Hata bildirimi ve fikirler için [konu aç](https://github.com/kutsibalci/lastcopy/issues). Kod gönderirken `cargo fmt`
+ve `cargo test` çalıştır. Gönderdiğin katkı projenin lisansıyla yayınlanır.
 
 ## Lisans
 
-MIT
+Copyright © 2026 Hüseyin Kutsi Balcı
+
+[GNU GPL v3](LICENSE) veya sonrası. Kullanabilir, inceleyebilir, değiştirebilir ve paylaşabilirsin. Değiştirilmiş hâlini
+dağıtırsan kaynak kodunu aynı lisansla açman ve telif bildirimini koruman gerekir.

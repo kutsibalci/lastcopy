@@ -4,28 +4,72 @@ on:
   pull_request:
   schedule:
     - cron: "17 5 * * 1" # new advisories appear without a push
+
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --workspace --locked
+      # The engine and the command line tool; the app is built below.
+      - run: cargo test --locked
+
   advisories:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: cargo install cargo-audit --locked
       - run: cargo audit
+
   windows-app:
     needs: test
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write # both only to prove where the setup file was built
+      attestations: write
     steps:
       - uses: actions/checkout@v4
-      - run: cargo build --release --locked -p lastcopy-app -p lastcopy
+      - run: cargo build --release --locked -p lastcopy-app
+      - run: choco install nsis -y --no-progress
+      - name: Build the setup file
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "-DVERSION=$version" "-DBIN=$pwd\target\release" "-DOUT=$pwd\lastcopy-kurulum.exe" installer\lastcopy.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          (Get-FileHash lastcopy-kurulum.exe).Hash.ToLower() + "  lastcopy-kurulum.exe" | Set-Content SHA256SUMS.txt
+      - name: Install, reinstall and remove
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\lastcopy"
+          foreach ($round in 1, 2) {
+            Start-Process .\lastcopy-kurulum.exe /S -Wait
+            if (-not (Test-Path "$dir\lastcopy-app.exe")) { throw "not installed" }
+          }
+          $app = Start-Process "$dir\lastcopy-app.exe" -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "the app closed by itself: $($app.ExitCode)" }
+          if (-not (Test-Path "$env:APPDATA\lastcopy\catalog.db")) { throw "the window did not load" }
+          Stop-Process $app -Force
+          Start-Sleep 3
+          Start-Process "$dir\uninstall.exe" /S -Wait
+          Start-Sleep 5
+          if (Test-Path "$dir\lastcopy-app.exe") { throw "not removed" }
+          if (-not (Test-Path "$env:APPDATA\lastcopy\catalog.db")) { throw "records were removed without asking" }
+      - uses: actions/attest-build-provenance@v2
+        if: github.event_name == 'push'
+        with:
+          subject-path: lastcopy-kurulum.exe
       - uses: actions/upload-artifact@v4
         with:
           name: lastcopy-windows
-          path: target/release/lastcopy*.exe
+          path: |
+            lastcopy-kurulum.exe
+            SHA256SUMS.txt

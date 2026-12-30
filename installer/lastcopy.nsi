@@ -23,7 +23,7 @@ VIProductVersion "${VERSION}.0"
 VIAddVersionKey /LANG=0 ProductName "lastcopy"
 VIAddVersionKey /LANG=0 FileDescription "lastcopy setup"
 VIAddVersionKey /LANG=0 FileVersion "${VERSION}"
-VIAddVersionKey /LANG=0 LegalCopyright "lastcopy contributors, MIT"
+VIAddVersionKey /LANG=0 LegalCopyright "© 2026 Hüseyin Kutsi Balcı, GPL-3.0-or-later"
 
 !define MUI_ICON "..\crates\app\icons\icon.ico"
 !define MUI_UNICON "..\crates\app\icons\icon.ico"
@@ -157,8 +157,8 @@ FunctionEnd
 Section
   !insertmacro StopIfRunning
   SetOutPath "$INSTDIR"
-  File "${BIN}/lastcopy-app.exe"
-  File /nonfatal "${BIN}/WebView2Loader.dll"
+  File "${BIN}\lastcopy-app.exe"
+  File /nonfatal "${BIN}\WebView2Loader.dll"
   File /oname=LICENSE.txt "..\LICENSE"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\lastcopy.lnk" "$INSTDIR\lastcopy-app.exe"
@@ -168,7 +168,7 @@ Section
 
   WriteRegStr HKCU "${KEY}" "DisplayName" "lastcopy"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${KEY}" "Publisher" "lastcopy contributors"
+  WriteRegStr HKCU "${KEY}" "Publisher" "Hüseyin Kutsi Balcı"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\lastcopy-app.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
