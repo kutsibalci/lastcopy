@@ -633,9 +633,10 @@ function timeLeft(p) {
   const minutes = (all - done) / (done - before) * (now - since) / 60000;
   if (minutes < 1) return t.lessThanMinute;
   const unit = (value, name) => new Intl.NumberFormat(lang, { style: "unit", unit: name, unitDisplay: "long" }).format(value);
-  const whole = Math.round(minutes);
-  const text = whole < 60 ? unit(whole, "minute")
-    : [unit(Math.floor(whole / 60), "hour"), Math.round(whole % 60 / 5) * 5 % 60 && unit(Math.round(whole % 60 / 5) * 5, "minute")].filter(Boolean).join(" ");
+  // To the minute within an hour, then to five minutes.
+  const whole = minutes < 59.5 ? Math.round(minutes) : Math.round(minutes / 5) * 5;
+  const hours = Math.floor(whole / 60);
+  const text = [hours && unit(hours, "hour"), whole % 60 && unit(whole % 60, "minute")].filter(Boolean).join(" ");
   return t.timeLeft(text);
 }
 
