@@ -1,0 +1,21 @@
+[package]
+name = "lastcopy-app"
+description = "Desktop app for lastcopy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+anyhow = "1"
+lastcopy-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+tauri = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+default = ["custom-protocol"]

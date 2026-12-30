@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>lastcopy</title>
+<link rel="stylesheet" href="style.css">
+<script src="text.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<aside>
+  <header>
+    <svg class="logo" viewBox="0 0 34 34" aria-hidden="true"><path d="M13 4h13a4 4 0 0 1 4 4v13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><rect x="4" y="11" width="19" height="19" rx="4" fill="#6fa3e0"/></svg>
+    <h1>lastcopy</h1>
+    <button id="lang" class="quiet"></button>
+  </header>
+  <h2 id="disksHead" data-t="disks"></h2>
+  <div id="disks"></div>
+  <button id="add" class="main" data-t="add"></button>
+</aside>
+<main>
+  <section id="welcome" hidden>
+    <h2 data-t="welcome"></h2>
+    <ol><li data-t="step1"></li><li data-t="step2"></li><li data-t="step3"></li></ol>
+    <button id="add2" class="main" data-t="add"></button>
+    <p class="note" data-t="promise"></p>
+  </section>
+  <section id="work" hidden>
+    <nav id="tabs">
+      <button data-view="protect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span data-t="tabProtect"></span></button>
+      <button data-view="single"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/></svg><span data-t="tabSingle"></span></button>
+      <button data-view="same"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h12v13H8zM4 16V3h12"/></svg><span data-t="tabSame"></span></button>
+      <button data-view="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg><span data-t="tabCompare"></span></button>
+      <button data-view="backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5l5 5 5-5M4 20h16"/></svg><span data-t="tabBackup"></span></button>
+      <button data-view="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span id="tabHealth"></span></button>
+    </nav>
+    <div id="scan" hidden>
+      <div class="line"><strong id="scanTitle"></strong><button id="stop" data-t="stop"></button></div>
+      <progress id="bar" aria-labelledby="scanTitle"></progress>
+      <p id="scanText" class="note"></p>
+    </div>
+    <div id="pending" hidden></div>
+    <div id="view-protect" class="view">
+      <div class="hero"><p id="proHead" class="big" role="status"></p><p id="proNote" class="note"></p></div>
+      <div id="rules"></div>
+      <form id="ruleForm">
+        <h2 data-t="newRule"></h2>
+        <div class="line left wrap">
+          <select id="ruleKind"></select>
+          <select id="ruleCopies"><option>2</option><option>3</option><option>4</option></select>
+          <button data-t="addRule"></button>
+        </div>
+        <label class="check"><input type="checkbox" id="ruleApart"><span><b data-t="apart"></b><small data-t="apartNote"></small></span></label>
+      </form>
+    </div>
+    <div id="view-health" class="view">
+      <p class="lead" data-t="healthLead"></p>
+      <label class="field"><span data-t="healthWhat"></span><select id="hltFrom"></select></label>
+      <div><button id="hltGo" class="main" data-t="healthGo"></button></div>
+      <details class="help"><summary data-t="how"></summary><p data-t="howHealth"></p></details>
+      <div id="hltOut" class="out" role="status"></div>
+    </div>
+    <div id="view-single" class="view">
+      <div class="hero">
+        <p id="headline" class="big" role="status"></p>
+        <div id="split" aria-hidden="true"><span id="splitSingle"></span></div>
+        <div class="legend" id="legend"><span><i></i><span id="legendOne"></span></span><span><i class="two"></i><span id="legendTwo"></span></span></div>
+        <p id="detail" class="note"></p>
+        <p id="hint" class="note" hidden></p>
+      </div>
+      <div class="line">
+        <h2 id="listTitle"></h2>
+        <select id="filter"></select>
+      </div>
+      <div id="list"></div>
+    </div>
+    <div id="view-same" class="view">
+      <div class="hero">
+        <p id="sameHead" class="big plain" role="status"></p>
+        <p id="sameNote" class="note"></p>
+      </div>
+      <input id="search" type="search">
+      <div id="groups"></div>
+    </div>
+    <div id="view-compare" class="view">
+      <p class="lead" data-t="compareLead"></p>
+      <div class="pair">
+        <label class="field"><span data-t="original"></span><select id="cmpA"></select></label>
+        <label class="field"><span data-t="copy"></span><select id="cmpB"></select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="cmpScan" checked><span data-t="scanFirst"></span></label>
+      <div><button id="cmpGo" class="main" data-t="compareGo"></button></div>
+      <details class="help"><summary data-t="how"></summary><p data-t="howCompare"></p></details>
+      <div id="cmpOut" class="out" role="status"></div>
+    </div>
+    <div id="view-backup" class="view">
+      <p class="lead" data-t="backupLead"></p>
+      <label class="field"><span data-t="backupFrom"></span><select id="bakFrom"></select></label>
+      <div class="field"><span data-t="backupTo"></span>
+        <div class="line left"><button id="bakPick" data-t="choose"></button><span id="bakTo" class="path"></span></div>
+      </div>
+      <fieldset>
+        <legend data-t="backupHow"></legend>
+        <label class="check"><input type="radio" name="how" value="one" checked><span><b data-t="oneEach"></b><small data-t="oneEachNote"></small></span></label>
+        <label class="check"><input type="radio" name="how" value="exact"><span><b data-t="exact"></b><small data-t="exactNote"></small></span></label>
+      </fieldset>
+      <div><button id="bakGo" class="main" data-t="prepare"></button></div>
+      <details class="help"><summary data-t="how"></summary><p data-t="howBackup"></p></details>
+      <div id="bakOut" class="out" role="status"></div>
+    </div>
+  </section>
+</main>
+<dialog id="dialog" aria-labelledby="dTitle">
+  <form method="dialog">
+    <h2 id="dTitle"></h2>
+    <div id="dBody"></div>
+    <div class="buttons"><button type="button" id="dNo"></button><button value="yes" id="dYes" class="main"></button></div>
+  </form>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,31 @@
+name: CI
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # new advisories appear without a push
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --workspace --locked
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
+  windows-app:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked -p lastcopy-app -p lastcopy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lastcopy-windows
+          path: target/release/lastcopy*.exe

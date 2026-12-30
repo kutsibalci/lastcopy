@@ -1,0 +1,28 @@
+[package]
+name = "lastcopy-core"
+description = "Catalog engine that finds files existing on only one disk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+fs4 = "0.13"
+rayon = "1"
+rusqlite = { version = "0.44", features = ["bundled"] }
+walkdir = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+] }
+
+[dev-dependencies]
+rusqlite = { version = "0.44", features = ["bundled"] }
+tempfile = "3"
