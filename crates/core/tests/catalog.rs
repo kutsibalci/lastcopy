@@ -1,5 +1,6 @@
 use lastcopy_core::{Catalog, Problem, ScanOptions, ScanSummary};
 use std::fs;
+use std::path::Path;
 use std::path::PathBuf;
 use tempfile::TempDir;
 
