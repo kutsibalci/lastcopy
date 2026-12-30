@@ -263,9 +263,9 @@ fn job<T>(
 #[tauri::command(async)]
 fn scan(handle: AppHandle, app: State<App>, name: String, accept: bool, full: bool) -> Reply<()> {
     let opts = ScanOptions {
-        jobs: 2,
         accept_changes: accept,
         full,
+        ..Default::default()
     };
     job(&handle, &app, &name, |progress| {
         app.open()?.scan(&name, &opts, progress).map(|_| ())

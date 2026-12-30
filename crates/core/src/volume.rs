@@ -13,6 +13,27 @@ pub struct Volume {
     pub is_root: bool,
 }
 
+/// How many files to read at once. Several readers speed up a solid state
+/// drive, and slow down a hard disk that has to seek between them.
+pub fn readers(root: &Path) -> usize {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    match spins(root) {
+        Some(true) => 1,
+        Some(false) => cores.clamp(2, 8),
+        None => 4,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn spins(root: &Path) -> Option<bool> {
+    crate::linux::spins(&volume_of(root).device?)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn spins(_root: &Path) -> Option<bool> {
+    None
+}
+
 #[cfg(target_os = "linux")]
 pub fn volume_of(path: &Path) -> Volume {
     let mounts = crate::linux::mounts();
@@ -47,6 +68,8 @@ pub fn relocate(_root: &Path, _serial: &str) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
+use windows::spins;
+#[cfg(windows)]
 pub use windows::{relocate, volume_of};
 
 #[cfg(windows)]
@@ -59,7 +82,10 @@ mod windows {
     use windows_sys::Win32::Storage::FileSystem::*;
     use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS};
     use windows_sys::Win32::System::Ioctl::{
-        IOCTL_STORAGE_GET_DEVICE_NUMBER, STORAGE_DEVICE_NUMBER,
+        PropertyStandardQuery, StorageDeviceProperty, StorageDeviceSeekPenaltyProperty,
+        DEVICE_SEEK_PENALTY_DESCRIPTOR, IOCTL_STORAGE_GET_DEVICE_NUMBER,
+        IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER,
+        STORAGE_PROPERTY_QUERY,
     };
     use windows_sys::Win32::System::IO::DeviceIoControl;
 
@@ -109,8 +135,11 @@ mod windows {
         )
     }
 
-    /// "disk N": the same for every partition of one physical disk.
-    fn physical_disk(mount: &[u16]) -> Option<String> {
+    /// Asks the driver of a volume a question that needs no special rights.
+    ///
+    /// # Safety
+    /// `T` must be the plain C structure that `code` fills in.
+    unsafe fn query<I, T>(mount: &[u16], code: u32, input: Option<&I>) -> Option<T> {
         let mut name = [0u16; 64];
         // SAFETY: mount is NUL-terminated and name is large enough (50 chars).
         if unsafe {
@@ -122,7 +151,8 @@ mod windows {
         // CreateFile opens the volume itself only without the last backslash.
         let end = name.iter().position(|&c| c == 0)?;
         name[end.checked_sub(1)?] = 0;
-        // SAFETY: access 0 only queries the device; the handle is closed below.
+        // SAFETY: access 0 only queries the device; the sizes match the
+        // structures, and the handle is closed below.
         unsafe {
             let handle = CreateFileW(
                 name.as_ptr(),
@@ -136,21 +166,51 @@ mod windows {
             if handle == INVALID_HANDLE_VALUE {
                 return None;
             }
-            let mut number: STORAGE_DEVICE_NUMBER = std::mem::zeroed();
+            let mut output: T = std::mem::zeroed();
             let mut returned = 0u32;
             let ok = DeviceIoControl(
                 handle,
-                IOCTL_STORAGE_GET_DEVICE_NUMBER,
-                null(),
-                0,
-                (&mut number as *mut STORAGE_DEVICE_NUMBER).cast(),
-                std::mem::size_of::<STORAGE_DEVICE_NUMBER>() as u32,
+                code,
+                input.map_or(null(), |i| (i as *const I).cast()),
+                input.map_or(0, |_| std::mem::size_of::<I>() as u32),
+                (&mut output as *mut T).cast(),
+                std::mem::size_of::<T>() as u32,
                 &mut returned,
                 null_mut(),
             );
             CloseHandle(handle);
-            (ok != 0).then(|| format!("disk {}:{}", number.DeviceType, number.DeviceNumber))
+            (ok != 0).then_some(output)
         }
+    }
+
+    /// "disk N": the same for every partition of one physical disk.
+    fn physical_disk(mount: &[u16]) -> Option<String> {
+        // SAFETY: this code fills in a STORAGE_DEVICE_NUMBER.
+        let n: STORAGE_DEVICE_NUMBER =
+            unsafe { query(mount, IOCTL_STORAGE_GET_DEVICE_NUMBER, None::<&()>) }?;
+        Some(format!("disk {}:{}", n.DeviceType, n.DeviceNumber))
+    }
+
+    /// Whether a disk has moving parts. None for USB, whose adapters often
+    /// report a solid state drive as a hard disk, and for anything unknown.
+    pub fn spins(root: &Path) -> Option<bool> {
+        let mount = mount_of(root)?;
+        let ask = |id| STORAGE_PROPERTY_QUERY {
+            PropertyId: id,
+            QueryType: PropertyStandardQuery,
+            AdditionalParameters: [0],
+        };
+        let code = IOCTL_STORAGE_QUERY_PROPERTY;
+        // SAFETY: each property is paired with the structure it fills in.
+        let seek: DEVICE_SEEK_PENALTY_DESCRIPTOR =
+            unsafe { query(&mount, code, Some(&ask(StorageDeviceSeekPenaltyProperty))) }?;
+        if seek.IncursSeekPenalty == 0 {
+            return Some(false);
+        }
+        // SAFETY: as above; longer answers are cut to the structure's size.
+        let device: STORAGE_DEVICE_DESCRIPTOR =
+            unsafe { query(&mount, code, Some(&ask(StorageDeviceProperty))) }?;
+        (device.BusType != BusTypeUsb).then_some(true)
     }
 
     pub fn volume_of(path: &Path) -> Volume {

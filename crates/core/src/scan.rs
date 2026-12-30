@@ -1,18 +1,20 @@
 use crate::{Catalog, Problem};
 use anyhow::{bail, Context, Result};
-use rayon::prelude::*;
 use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::mpsc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use walkdir::WalkDir;
 
-/// Work between commits; an interrupted scan resumes from the last one.
-const BATCH_FILES: usize = 256;
-const BATCH_BYTES: u64 = 1 << 30;
+/// How often finished files are saved; an interrupted scan resumes from there.
+const SAVE_FILES: usize = 512;
+const SAVE_EVERY: Duration = Duration::from_secs(2);
+/// Large reads keep several readers from making a hard disk seek too much.
+const READ_SIZE: u64 = 4 << 20;
 
 /// Stable issue messages that interfaces can translate.
 pub const CLOUD_ONLY: &str = "stored online only";
@@ -33,24 +35,14 @@ const SYSTEM_FILES: [&str; 4] = ["Thumbs.db", "desktop.ini", ".DS_Store", DUPLIC
 /// Written by backups that leave out repeats.
 pub(crate) const DUPLICATE_LIST: &str = "lastcopy-duplicates.csv";
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ScanOptions {
-    /// Files read in parallel. Use 1 for spinning disks.
+    /// Files read in parallel; 0 chooses by the kind of disk.
     pub jobs: usize,
     /// Re-read every file even if its size and date did not change.
     pub full: bool,
     /// Continue when the disk was formatted or most known files are gone.
     pub accept_changes: bool,
-}
-
-impl Default for ScanOptions {
-    fn default() -> Self {
-        Self {
-            jobs: 4,
-            full: false,
-            accept_changes: false,
-        }
-    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -155,9 +147,10 @@ impl Catalog {
 
         self.db
             .execute("UPDATE sources SET complete = 0 WHERE id = ?1", [source.id])?;
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(opts.jobs.max(1))
-            .build()?;
+        let jobs = match opts.jobs {
+            0 => crate::volume::readers(&root),
+            n => n,
+        };
         let meter = Meter {
             report: &progress,
             files: AtomicUsize::new(0),
@@ -166,52 +159,77 @@ impl Catalog {
             bytes_total: todo.iter().map(|f| f.size).sum(),
             stopped: AtomicBool::new(false),
         };
-        let mut rest = todo.as_slice();
-        while !rest.is_empty() {
-            let mut bytes = 0;
-            let n = rest
-                .iter()
-                .take(BATCH_FILES)
-                .take_while(|f| {
-                    let fits = bytes < BATCH_BYTES;
-                    bytes += f.size;
-                    fits
-                })
-                .count();
-            let (batch, later) = rest.split_at(n);
-            rest = later;
-            let hashes: Vec<Result<blake3::Hash>> =
-                pool.install(|| batch.par_iter().map(|f| hash_file(f, &meter)).collect());
-            let tx = self.db.transaction()?;
-            for (f, hash) in batch.iter().zip(hashes) {
-                match hash {
-                    Ok(h) => {
-                        // Other content under the same date: nobody saved it.
-                        if let Some(old) = same(f).filter(|k| &k.2 != h.as_bytes()) {
-                            tx.execute(
-                                "INSERT OR IGNORE INTO damage
-                                 (source_id, path, size, mtime, old_hash, found)
-                                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                                params![source.id, f.rel, f.size as i64, f.mtime, old.2, now],
-                            )?;
-                        }
-                        tx.execute(
-                            "INSERT OR REPLACE INTO files (source_id, path, size, mtime, hash)
-                             VALUES (?1, ?2, ?3, ?4, ?5)",
-                            params![source.id, f.rel, f.size as i64, f.mtime, h.as_bytes()],
-                        )?;
-                        keep.insert(f.rel.clone());
-                        summary.hashed += 1;
+        // Readers take the next file as soon as they are free, so a large file
+        // never holds up the others. Results are saved here in small groups.
+        let next = AtomicUsize::new(0);
+        let (send, receive) = mpsc::sync_channel::<(usize, Result<blake3::Hash>)>(SAVE_FILES);
+        let db = &mut self.db;
+        std::thread::scope(|scope| -> Result<()> {
+            for _ in 0..jobs.clamp(1, 64) {
+                let (send, next, todo, meter) = (send.clone(), &next, &todo, &meter);
+                scope.spawn(move || loop {
+                    let i = next.fetch_add(1, Relaxed);
+                    let Some(f) = todo.get(i) else { break };
+                    if send.send((i, hash_file(f, meter))).is_err() || meter.stopped() {
+                        break;
                     }
-                    // Keep what was finished; the rest is read next time.
-                    Err(_) if meter.stopped.load(Relaxed) => {}
-                    Err(e) => issues.push((f.rel.clone(), format!("{e:#}"))),
+                });
+            }
+            drop(send);
+            // Owned by this closure: an early return closes the channel, which
+            // lets the readers end.
+            let receive = receive;
+            let mut open = true;
+            while open {
+                let mut group = Vec::new();
+                let since = Instant::now();
+                while group.len() < SAVE_FILES {
+                    match receive.recv_timeout(SAVE_EVERY.saturating_sub(since.elapsed())) {
+                        Ok(result) => group.push(result),
+                        Err(mpsc::RecvTimeoutError::Timeout) => break,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            open = false;
+                            break;
+                        }
+                    }
                 }
+                if group.is_empty() {
+                    continue;
+                }
+                let tx = db.transaction()?;
+                for (i, hash) in group {
+                    let f = &todo[i];
+                    match hash {
+                        Ok(h) => {
+                            // Other content under the same date: nobody saved it.
+                            if let Some(old) = same(f).filter(|k| &k.2 != h.as_bytes()) {
+                                tx.execute(
+                                    "INSERT OR IGNORE INTO damage
+                                     (source_id, path, size, mtime, old_hash, found)
+                                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                                    params![source.id, f.rel, f.size as i64, f.mtime, old.2, now],
+                                )?;
+                            }
+                            tx.execute(
+                                "INSERT OR REPLACE INTO files
+                                 (source_id, path, size, mtime, hash)
+                                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                                params![source.id, f.rel, f.size as i64, f.mtime, h.as_bytes()],
+                            )?;
+                            keep.insert(f.rel.clone());
+                            summary.hashed += 1;
+                        }
+                        // Keep what was finished; the rest is read next time.
+                        Err(_) if meter.stopped() => {}
+                        Err(e) => issues.push((f.rel.clone(), format!("{e:#}"))),
+                    }
+                }
+                tx.commit()?;
             }
-            tx.commit()?;
-            if meter.stopped.load(Relaxed) {
-                return Err(Problem::Cancelled.into());
-            }
+            Ok(())
+        })?;
+        if meter.stopped() {
+            return Err(Problem::Cancelled.into());
         }
 
         let tx = self.db.transaction()?;
@@ -382,6 +400,10 @@ struct Meter<'a> {
 }
 
 impl Meter<'_> {
+    fn stopped(&self) -> bool {
+        self.stopped.load(Relaxed)
+    }
+
     fn tick(&self) -> Result<()> {
         let go_on = (self.report)(Progress {
             listing: false,
@@ -393,7 +415,7 @@ impl Meter<'_> {
         if !go_on {
             self.stopped.store(true, Relaxed);
         }
-        if self.stopped.load(Relaxed) {
+        if self.stopped() {
             return Err(Problem::Cancelled.into());
         }
         Ok(())
@@ -404,7 +426,7 @@ fn hash_file(f: &Found, meter: &Meter) -> Result<blake3::Hash> {
     meter.tick()?;
     let mut file = File::open(&f.full).context("cannot open")?;
     let mut hasher = blake3::Hasher::new();
-    let mut buf = vec![0; (f.size + 1).min(1 << 20) as usize];
+    let mut buf = vec![0; (f.size + 1).min(READ_SIZE) as usize];
     loop {
         let n = match file.read(&mut buf) {
             Ok(0) => break,

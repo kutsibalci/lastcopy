@@ -552,7 +552,8 @@ function enqueue(names) {
 function begin(name, title) {
   running = name;
   $("scanTitle").textContent = title;
-  $("scanText").textContent = "";
+  $("scanText").textContent = $("scanLeft").textContent = "";
+  track = [];
   $("bar").removeAttribute("value");
   $("scan").hidden = false;
   $("pending").hidden = true;
@@ -617,6 +618,27 @@ function setLang(next) {
   return refresh().catch(fail);
 }
 
+/** Time left, from the speed of the last half minute. Opening a file costs time
+    as well, so each one counts as some extra bytes. */
+const PER_FILE = 500000;
+let track = [];
+function timeLeft(p) {
+  const done = p.bytes_done + p.files_done * PER_FILE;
+  const all = p.bytes_total + p.files_total * PER_FILE;
+  const now = Date.now();
+  track.push([now, done]);
+  while (track.length > 2 && now - track[0][0] > 30000) track.shift();
+  const [since, before] = track[0];
+  if (now - since < 5000 || done <= before) return "";
+  const minutes = (all - done) / (done - before) * (now - since) / 60000;
+  if (minutes < 1) return t.lessThanMinute;
+  const unit = (value, name) => new Intl.NumberFormat(lang, { style: "unit", unit: name, unitDisplay: "long" }).format(value);
+  const whole = Math.round(minutes);
+  const text = whole < 60 ? unit(whole, "minute")
+    : [unit(Math.floor(whole / 60), "hour"), Math.round(whole % 60 / 5) * 5 % 60 && unit(Math.round(whole % 60 / 5) * 5, "minute")].filter(Boolean).join(" ");
+  return t.timeLeft(text);
+}
+
 window.__TAURI__.event.listen("scan", ({ payload: p }) => {
   if (p.source !== running) return;
   if (p.listing) {
@@ -624,6 +646,8 @@ window.__TAURI__.event.listen("scan", ({ payload: p }) => {
   } else {
     $("bar").max = Math.max(1, p.bytes_total);
     $("bar").value = p.bytes_done;
+    const left = timeLeft(p);
+    $("scanLeft").textContent = left;
     $("scanText").textContent = t.reading(num(p.files_done), num(p.files_total), size(p.bytes_done), size(p.bytes_total));
   }
 });

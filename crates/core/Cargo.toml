@@ -11,7 +11,6 @@ repository.workspace = true
 anyhow = "1"
 blake3 = "1"
 fs4 = "0.13"
-rayon = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }
 walkdir = "2"
 

@@ -30,8 +30,8 @@ enum Command {
     /// Read a source and update the catalog
     Scan {
         name: String,
-        /// Files read in parallel; use 1 for spinning disks
-        #[arg(long, default_value_t = 4)]
+        /// Files read in parallel; 0 chooses by the kind of disk
+        #[arg(long, default_value_t = 0)]
         jobs: usize,
         /// Re-read files even if size and date are unchanged
         #[arg(long)]

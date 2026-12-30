@@ -89,6 +89,21 @@ pub fn device(path: &Path, mount: Option<&Mount>) -> Option<String> {
     Some(format!("device {number}"))
 }
 
+/// Whether a disk has moving parts. None for USB, whose adapters often report
+/// a solid state drive as a hard disk, and for anything unknown.
+pub fn spins(device: &str) -> Option<bool> {
+    let disk = device.strip_prefix("disk ")?;
+    let dir = fs::canonicalize(Path::new("/sys/class/block").join(disk)).ok()?;
+    let spins = fs::read_to_string(dir.join("queue/rotational"))
+        .ok()?
+        .trim()
+        == "1";
+    let usb = dir
+        .components()
+        .any(|c| c.as_os_str().to_string_lossy().starts_with("usb"));
+    (!spins || !usb).then_some(spins)
+}
+
 /// Follows partitions, encryption and LVM down to whole disks.
 fn physical(sys: &Path, name: &str, disks: &mut BTreeSet<String>) {
     let dir = sys.join(name);

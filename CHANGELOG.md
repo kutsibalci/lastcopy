@@ -1,5 +1,16 @@
 # Değişiklikler / Changelog
 
+## 0.9.2
+
+- Tarama hızlandı: SSD'de aynı anda daha çok dosya okunur, dahili mekanik diskte tek tek okunur.
+- Büyük bir dosya artık diğerlerini bekletmez.
+- Yaklaşık kalan süre gösterilir.
+
+Güncellemek için `lastcopy-kurulum.exe` dosyasını indirip çalıştır ve "Yeniden kur" de. Kayıtların kalır, yarım kalan
+tarama devam eder.
+
+Faster scans, and the time left is shown. To update, download and run `lastcopy-kurulum.exe` and choose "Install again".
+
 ## 0.9.1
 
 İlk herkese açık deneme sürümü.
