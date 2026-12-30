@@ -46,7 +46,8 @@ Ayrıca:
 
 ## Kurulum
 
-`lastcopy-kurulum.exe` dosyasını çalıştır. Yönetici izni istemez. Zaten kuruluysa aynı dosya "Yeniden kur" ve "Kaldır"
+[Sürümler](https://github.com/kutsibalci/lastcopy/releases) sayfasından `lastcopy-kurulum.exe` dosyasını indirip çalıştır
+(Windows 10 ve 11, 64 bit). Yönetici izni istemez. Zaten kuruluysa aynı dosya "Yeniden kur" ve "Kaldır"
 seçeneklerini gösterir. Kaldırırken, ayrıca işaretlemezsen disk listen ve kuralların silinmez.
 
 Kurulum dosyası henüz dijital imzalı değil, Windows "bilinmeyen yayımcı" uyarısı gösterebilir.

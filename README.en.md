@@ -37,7 +37,8 @@ ads, no data collection.
 
 ## Install
 
-Run `lastcopy-kurulum.exe` (the setup file). It needs no administrator rights. Run it again to reinstall or remove
+Download `lastcopy-kurulum.exe` (the setup file) from
+[Releases](https://github.com/kutsibalci/lastcopy/releases) and run it (64-bit Windows 10 and 11). It needs no administrator rights. Run it again to reinstall or remove
 lastcopy. It is not signed yet, so Windows may warn about an unknown publisher.
 
 To build from source, install [Rust](https://rustup.rs) and the
