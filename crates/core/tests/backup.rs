@@ -366,7 +366,13 @@ fn restore_puts_a_good_copy_next_to_the_damaged_file() {
     assert!(!other.exists());
 
     // Putting the good file in place of the damaged one clears the warning.
-    fs::write(&damaged, "report").unwrap();
+    // The restored copy has the same size and date, which a quick scan trusts.
+    fs::write(&made, "report").unwrap();
+    let time = fs::metadata(&damaged).unwrap().modified().unwrap();
+    let file = fs::File::options().write(true).open(&made).unwrap();
+    file.set_modified(time).unwrap();
+    drop(file);
+    fs::rename(&made, &damaged).unwrap();
     w.scan("pc");
     assert!(w.cat.damaged().unwrap().is_empty());
 }

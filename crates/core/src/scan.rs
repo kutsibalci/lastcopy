@@ -135,10 +135,17 @@ impl Catalog {
                 .get(&f.rel)
                 .filter(|k| (k.0, k.1) == (f.size, f.mtime))
         };
+        // Read these every time: a good copy put in their place can have the
+        // same size and date.
+        let damaged: HashSet<String> = self
+            .db
+            .prepare("SELECT path FROM damage WHERE source_id = ?1")?
+            .query_map([source.id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         let mut keep: HashSet<String> = HashSet::with_capacity(found.len());
         let mut todo = Vec::new();
         for f in found {
-            if !opts.full && same(&f).is_some() {
+            if !opts.full && same(&f).is_some() && !damaged.contains(&f.rel) {
                 summary.reused += 1;
                 keep.insert(f.rel);
             } else {
