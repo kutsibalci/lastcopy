@@ -54,9 +54,15 @@ jobs:
             if (-not (Test-Path "$dir\lastcopy-app.exe")) { throw "not installed" }
           }
           $app = Start-Process "$dir\lastcopy-app.exe" -PassThru
-          Start-Sleep 10
-          if ($app.HasExited) { throw "the app closed by itself: $($app.ExitCode)" }
+          # The window opens the catalog once its page has loaded; the first start can be slow.
+          foreach ($second in 1..90) {
+            if ($app.HasExited) { throw "the app closed by itself: $($app.ExitCode)" }
+            if (Test-Path "$env:APPDATA\lastcopy\catalog.db") { break }
+            Start-Sleep 1
+          }
           if (-not (Test-Path "$env:APPDATA\lastcopy\catalog.db")) { throw "the window did not load" }
+          Start-Sleep 5
+          if ($app.HasExited) { throw "the app closed by itself: $($app.ExitCode)" }
           Stop-Process $app -Force
           Start-Sleep 3
           Start-Process "$dir\uninstall.exe" /S -Wait
