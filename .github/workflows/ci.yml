@@ -98,5 +98,11 @@ jobs:
           test -s notes.md
           early=""
           case "$version" in 0.*) early="--prerelease" ;; esac
-          gh release create "$TAG" lastcopy-kurulum.exe SHA256SUMS.txt \
-            --verify-tag --title "lastcopy $version" --notes-file notes.md $early
+          # The release may already exist when the tag was made on the website.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "lastcopy $version" --notes-file notes.md $early
+            gh release upload "$TAG" lastcopy-kurulum.exe SHA256SUMS.txt
+          else
+            gh release create "$TAG" lastcopy-kurulum.exe SHA256SUMS.txt \
+              --verify-tag --title "lastcopy $version" --notes-file notes.md $early
+          fi
