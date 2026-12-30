@@ -147,7 +147,8 @@ impl Catalog {
             let folder = target.join(folder_name);
 
             if mode == BackupMode::Exact {
-                let dirs = crate::scan::entries(&root)
+                let scope = self.scope(&source, &root)?;
+                let dirs = crate::scan::entries(&root, &scope)
                     .filter_map(|e| e.ok())
                     .filter(|e| e.file_type().is_dir());
                 for d in dirs {

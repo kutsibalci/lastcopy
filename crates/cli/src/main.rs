@@ -142,7 +142,7 @@ fn run() -> Result<ExitCode> {
             }
         }
         Command::Status => {
-            let o = cat.overview()?;
+            let o = cat.overview(true)?;
             println!(
                 "Single copy : {} files, {}",
                 o.single_copy,
@@ -154,7 +154,7 @@ fn run() -> Result<ExitCode> {
             }
         }
         Command::Single { disk, limit } => {
-            print_files(&cat.single_copies(disk.as_deref())?, limit);
+            print_files(&cat.single_copies(disk.as_deref(), true)?, limit);
         }
         Command::CanWipe { disk, limit } => {
             let r = cat.can_wipe(&disk)?;

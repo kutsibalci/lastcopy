@@ -73,8 +73,9 @@ aside h2 { font-size: 13px; color: var(--side-soft); padding-bottom: 8px; }
 .x { font-size: 16px; line-height: 1; }
 .disk .buttons button { font-size: 12.5px; padding: 3px 10px; background: none; border-color: #51627f; color: var(--side-ink); }
 .disk .buttons button:hover:not(:disabled) { background: var(--side-line); border-color: var(--side-soft); }
-#add { margin-top: 16px; background: #fff; border-color: #fff; color: #16233a; }
-#add:hover:not(:disabled) { background: #dfe6f0; border-color: #dfe6f0; }
+aside button.main { margin-top: 16px; background: #fff; border-color: #fff; color: #16233a; }
+aside button.main:hover:not(:disabled) { background: #dfe6f0; border-color: #dfe6f0; }
+aside #pc:not([hidden]) + #add { margin-top: 8px; background: none; border-color: var(--side-line); color: var(--side-ink); }
 
 main { overflow-y: auto; min-width: 0; }
 #work { display: grid; }

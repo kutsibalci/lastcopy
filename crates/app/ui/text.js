@@ -2,6 +2,8 @@
 // Every visible sentence, in both languages. Functions take already formatted values.
 const TEXT = {
   tr: {
+    scanPc: "Bu bilgisayarı tara", noPrograms: r => `${r} (programlar hariç)`,
+    hideJunk: n => `Önemsiz dosyaları gizle (${n})`, junkNote: "Programların ürettiği dosyalar: derleme çıktıları, önbellek, geçici dosyalar",
     halfBackup: (a, b) => `Yarım kalan yedek: ${a} → ${b}`, halfScan: d => `Yarım kalan tarama: ${d}`,
     resume: "Devam et", discard: "Vazgeç", plugIn: "Diski tak",
     e_unplugged: () => "Disk çıkarıldı. Yeniden takınca kaldığı yerden devam edebilirsin.",
@@ -65,7 +67,7 @@ const TEXT = {
     other: "English", disks: "Disklerim", add: "Disk veya klasör ekle", stop: "Durdur",
     promise: "Dosyaların silinmez, taşınmaz, değiştirilmez.",
     welcome: "Hangi dosyalarının tek kopyası var?",
-    step1: "Bilgisayarındaki klasörleri ekle",
+    step1: "Bilgisayarını tek tıkla tara",
     step2: "Harici disklerini ekle",
     step3: "Tek kopyaları gör, yedekle",
     show: "Göster:", allDisks: "Tüm diskler", unreadable: "Okunamayanlar",
@@ -104,6 +106,8 @@ const TEXT = {
     e_other: (n, t) => `Beklenmeyen bir hata oluştu: ${t}`,
   },
   en: {
+    scanPc: "Scan this computer", noPrograms: r => `${r} (without programs)`,
+    hideJunk: n => `Hide unimportant files (${n})`, junkNote: "Files made by programs: build output, caches, temporary files",
     halfBackup: (a, b) => `Unfinished backup: ${a} → ${b}`, halfScan: d => `Unfinished scan: ${d}`,
     resume: "Continue", discard: "Discard", plugIn: "Connect the disk",
     e_unplugged: () => "The disk was disconnected. Connect it again to continue where it stopped.",
@@ -167,7 +171,7 @@ const TEXT = {
     other: "Türkçe", disks: "My disks", add: "Add disk or folder", stop: "Stop",
     promise: "Your files are never deleted, moved or changed.",
     welcome: "Which of your files have only one copy?",
-    step1: "Add folders on this computer",
+    step1: "Scan your computer with one click",
     step2: "Add your external disks",
     step3: "See single copies and back them up",
     show: "Show:", allDisks: "All disks", unreadable: "Unreadable",

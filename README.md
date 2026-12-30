@@ -16,12 +16,13 @@ gösterir. İstersen eksikleri yedekler. **Var olan dosyalarını silmez, taşı
 </picture>
 
 > [!NOTE]
-> Sürüm 0.9, deneme aşamasında. Önce önemsiz dosyalarla dene ve bir diski yalnızca lastcopy'nin sözüne güvenerek silme.
+> Sürüm 0.10, deneme aşamasında. Önce önemsiz dosyalarla dene ve bir diski yalnızca lastcopy'nin sözüne güvenerek silme.
 
 ## Özellikler
 
 | | |
 |---|---|
+| **Bu bilgisayarı tara** | Klasör seçmeden, tek tıkla bütün bilgisayarı tarar. Windows ve programları atlar. |
 | **Tek kopyalar** | Yalnızca bir diskte duran dosyaları büyükten küçüğe listeler. |
 | **Silebilir miyim?** | Bir diskte taranan her şeyin başka bir diskte kopyası olup olmadığını söyler. |
 | **Aynı dosyalar** | Bir dosyanın kaç yerde ve hangi disklerde durduğunu gösterir. Adı farklı olsa da tanır. |
@@ -33,6 +34,7 @@ gösterir. İstersen eksikleri yedekler. **Var olan dosyalarını silmez, taşı
 
 Ayrıca:
 
+- Derleme çıktısı, önbellek ve geçici dosyaları gizler. İstersen gösterir, "Silebilir miyim?" yine hepsini sayar.
 - Taranan diskleri çıkarsan da listede kalır, takılı olmadan sorgulayabilirsin.
 - Aynı fiziksel diskin C: ve D: bölümlerini tek disk sayar. USB'nin harfi değişse de onu tanır (Windows).
 - OneDrive'da olup bilgisayara inmemiş dosyaları indirmez.
@@ -65,8 +67,8 @@ Kurulum dosyası [NSIS](https://nsis.sourceforge.io) ile yapılır, komut `insta
 
 ## İlk kullanım
 
-1. **Disk veya klasör ekle**'ye bas, bilgisayarındaki önemli bir klasörü seç.
-2. Harici diskini tak, onu da ekle.
+1. **Bu bilgisayarı tara**'ya bas. İlk tarama her dosyayı okur, büyük diskte uzun sürebilir. Durdurup devam edebilirsin.
+2. Harici diskini tak, **Disk veya klasör ekle** ile onu da ekle.
 3. **Tek kopyalar** sekmesinde yedeği olmayan dosyaları gör, **Yedekle** ile kopyala.
 
 ## Güven
@@ -80,6 +82,8 @@ Bu söz her değişiklikte sınanır: [no_harm.rs](crates/core/tests/no_harm.rs)
 ## Bilmen gerekenler
 
 - Sonuçlar yalnızca eklediğin yerler için geçerlidir. Bir diski silmeden önce tamamını ekle ve diğer diskleri yeniden tara.
+- "Bu bilgisayarı tara" programların kendi verilerini (AppData, `.` ile başlayan klasörler) atlar. Bunları da görmek için
+  klasörü ayrıca ekle.
 - Hızlı tarama, tarihi ve boyutu değişmeyen dosyayı yeniden okumaz. Bozulmayı Sağlık kontrolü bulur.
 - İlk taramadan önce bozulmuş bir dosya anlaşılamaz.
 - Yeniden sıkıştırılmış fotoğraf (örneğin WhatsApp'tan gelen) farklı dosya sayılır.

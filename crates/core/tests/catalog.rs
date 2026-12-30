@@ -46,10 +46,10 @@ fn finds_single_copies_by_content_not_name() {
     w.add("laptop");
     w.add("usb");
 
-    let single = w.cat.single_copies(None).unwrap();
+    let single = w.cat.single_copies(None, true).unwrap();
     assert_eq!(single.len(), 1);
     assert_eq!(single[0].path, "thesis.doc");
-    let o = w.cat.overview().unwrap();
+    let o = w.cat.overview(true).unwrap();
     assert_eq!((o.single_copy, o.safe), (1, 1));
     assert_eq!((o.single_copy_bytes, o.safe_bytes), (6, 5));
 
@@ -68,7 +68,7 @@ fn copies_on_the_same_disk_do_not_count() {
     assert_eq!(added.disk, "one");
     w.scan("one");
     w.scan("two");
-    assert_eq!(w.cat.single_copies(None).unwrap().len(), 2);
+    assert_eq!(w.cat.single_copies(None, true).unwrap().len(), 2);
     assert!(!w.cat.can_wipe("one").unwrap().all_copied());
 }
 
@@ -110,13 +110,17 @@ fn a_different_disk_at_the_same_path_is_refused() {
     w.write("usb/unrelated", "3");
     let opts = ScanOptions::default();
     assert!(w.cat.scan("usb", &opts, |_| true).is_err());
-    assert_eq!(w.cat.single_copies(None).unwrap().len(), 2, "catalog kept");
+    assert_eq!(
+        w.cat.single_copies(None, true).unwrap().len(),
+        2,
+        "catalog kept"
+    );
     let opts = ScanOptions {
         accept_changes: true,
         ..opts
     };
     w.cat.scan("usb", &opts, |_| true).unwrap();
-    assert_eq!(w.cat.single_copies(None).unwrap().len(), 1);
+    assert_eq!(w.cat.single_copies(None, true).unwrap().len(), 1);
 }
 
 #[test]
@@ -212,4 +216,82 @@ fn a_drive_root_is_recognised_as_whole() {
     let w = World::new();
     assert!(w.cat.probe(std::path::Path::new("C:\\")).unwrap().whole);
     assert!(!w.cat.probe(w.dir.path()).unwrap().whole);
+}
+
+#[test]
+fn a_whole_computer_leaves_out_programs_and_other_sources() {
+    let mut w = World::new();
+    w.write("home/photos/a.jpg", "photo");
+    w.write("home/copy of a.jpg", "photo");
+    w.write("home/app/package.json", "{}");
+    w.write("home/app/index.js", "code");
+    w.write("home/app/node_modules/x/x.js", "lib");
+    w.write("home/app/dist/index.js", "built");
+    w.write("home/.cache/x", "cache");
+    w.write("home/thesis/thesis.txt", "thesis");
+    fs::create_dir_all(w.path("home")).unwrap();
+    w.cat.add_personal("pc", &w.path("home"), "pc").unwrap();
+    assert_eq!(w.scan("pc").files, 5);
+    assert!(!w.cat.can_wipe("pc").unwrap().whole);
+    assert_eq!(w.cat.groups("").unwrap()[0].places.len(), 2);
+
+    // A folder added on its own takes its files along, before and after a scan.
+    w.cat
+        .add_source("thesis", &w.path("home/thesis"), None)
+        .unwrap();
+    assert!(w
+        .cat
+        .single_copies(None, true)
+        .unwrap()
+        .iter()
+        .all(|f| f.path != "thesis.txt"));
+    w.scan("thesis");
+    assert_eq!(w.cat.groups("thesis").unwrap()[0].places.len(), 1);
+    assert_eq!(w.scan("pc").files, 4);
+    let again = w.cat.add_personal("pc2", &w.path("home"), "x");
+    assert!(matches!(
+        again.unwrap_err().downcast_ref(),
+        Some(Problem::Overlaps(_))
+    ));
+}
+
+#[test]
+fn files_made_by_programs_are_hidden_but_never_forgotten() {
+    let mut w = World::new();
+    w.write("d/app/pubspec.yaml", "app");
+    w.write("d/app/build/big.bin", "generated output");
+    w.write("d/photo.jpg", "photo");
+    w.add("d");
+    let o = w.cat.overview(false).unwrap();
+    assert_eq!((o.single_copy, o.hidden), (2, 1));
+    assert_eq!(w.cat.overview(true).unwrap().single_copy, 3);
+    assert_eq!(w.cat.single_copies(None, false).unwrap().len(), 2);
+    w.write("d/copy.bin", "generated output");
+    w.scan("d");
+    assert!(
+        !w.cat.groups("").unwrap()[0].junk,
+        "one real place is enough"
+    );
+    fs::remove_file(w.path("d/copy.bin")).unwrap();
+    w.scan("d");
+    let r = w.cat.can_wipe("d").unwrap();
+    assert_eq!(r.only_here.len(), 3, "the verdict counts everything");
+    assert!(
+        r.only_here[2].path.ends_with("big.bin"),
+        "but lists these last"
+    );
+}
+
+#[test]
+fn this_computer_is_found() {
+    let roots = lastcopy_core::computer_roots();
+    assert!(!roots.is_empty());
+    if cfg!(windows) {
+        let system = Path::new("C:\\");
+        assert!(roots.iter().any(|r| r == system), "{roots:?}");
+        assert!(system.canonicalize().unwrap().parent().is_none());
+        let w = World::new();
+        w.cat.add_personal("pc", system, "pc").unwrap();
+        assert!(!w.cat.source("pc").unwrap().whole);
+    }
 }

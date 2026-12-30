@@ -36,6 +36,8 @@ pub struct Group {
     pub size: u64,
     pub disks: usize,
     pub places: Vec<FileEntry>,
+    /// Every place is one that a program filled.
+    pub junk: bool,
 }
 
 impl Catalog {
@@ -97,7 +99,7 @@ impl Catalog {
     pub fn groups(&self, search: &str) -> Result<Vec<Group>> {
         let search = search.trim().to_lowercase();
         let mut q = self.db.prepare(
-            "SELECT f.hash, s.name, f.path, f.size, s.disk
+            "SELECT f.hash, s.name, f.path, f.size, s.disk, f.junk
              FROM files f JOIN sources s ON s.id = f.source_id
              WHERE f.size > 0 ORDER BY f.hash, s.name, f.path",
         )?;
@@ -130,11 +132,13 @@ impl Catalog {
                     size: file.size,
                     disks: 0,
                     places: Vec::new(),
+                    junk: true,
                 };
                 finish(current.replace((hash, group, HashSet::new())));
             }
             let (_, group, disks) = current.as_mut().expect("set above");
             group.places.push(file);
+            group.junk &= r.get::<_, bool>(5)?;
             disks.insert(r.get(4)?);
         }
         finish(current);

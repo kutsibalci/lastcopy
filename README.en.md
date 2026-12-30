@@ -16,12 +16,13 @@ not, and can back up the rest. **It never deletes, moves or changes your existin
 </picture>
 
 > [!NOTE]
-> Version 0.9 is an early release. Try it on unimportant files first, and do not wipe a disk on lastcopy's word alone.
+> Version 0.10 is an early release. Try it on unimportant files first, and do not wipe a disk on lastcopy's word alone.
 
 ## Features
 
 | | |
 |---|---|
+| **Scan this computer** | Scans the whole computer with one click, leaving out Windows and programs. |
 | **Single copies** | Lists the files that are on one disk only, largest first. |
 | **Can I wipe it?** | Tells whether everything scanned on a disk is also on another disk. |
 | **Same files** | Shows every place a file is in, even under other names. |
@@ -31,7 +32,7 @@ not, and can back up the rest. **It never deletes, moves or changes your existin
 | **Protection rules** | "My photos on at least 2 disks, in different places", and what falls short. |
 | **Health check** | Finds silently damaged files, shows where a good copy is and restores it next to them. |
 
-It also remembers disks that are not connected, counts partitions of one physical disk as one disk (Windows and Linux),
+It hides build output, caches and temporary files unless you ask for them. It also remembers disks that are not connected, counts partitions of one physical disk as one disk (Windows and Linux),
 leaves online-only OneDrive files alone, and comes in English and Turkish with light and dark themes. No account, no
 ads, no data collection.
 
@@ -56,6 +57,8 @@ earlier files stay as they were. Details and known limits: [SECURITY.md](SECURIT
 ## Good to know
 
 - Results cover only the places you added. Before wiping a disk, add all of it and scan the other disks again.
+- "Scan this computer" skips data kept by programs (AppData and folders starting with `.`). Add such a folder
+  separately to include it.
 - A quick scan does not read files whose size and date are unchanged. The health check does.
 - Damage from before the first scan cannot be detected.
 - A recompressed photo counts as a different file.

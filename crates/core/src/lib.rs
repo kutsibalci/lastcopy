@@ -9,6 +9,7 @@ mod catalog;
 mod compare;
 mod health;
 mod jobs;
+mod junk;
 #[cfg(target_os = "linux")]
 mod linux;
 mod problem;
@@ -33,4 +34,9 @@ pub fn display_path(path: &std::path::Path) -> String {
     } else {
         s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
     }
+}
+
+/// Roots to register with [`Catalog::add_personal`] to cover this computer.
+pub fn computer_roots() -> Vec<std::path::PathBuf> {
+    volume::computer()
 }

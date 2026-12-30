@@ -66,6 +66,7 @@ struct SourceView {
     place: Option<String>,
     last_scan: Option<i64>,
     complete: bool,
+    personal: bool,
 }
 
 #[derive(Serialize)]
@@ -78,6 +79,7 @@ struct Home {
     safe: u64,
     safe_bytes: u64,
     unreadable: u64,
+    hidden: u64,
 }
 
 #[derive(Serialize)]
@@ -160,9 +162,9 @@ struct Tick {
 }
 
 #[tauri::command(async)]
-fn home(app: State<App>) -> Reply<Home> {
+fn home(app: State<App>, all: bool) -> Reply<Home> {
     let cat = app.open()?;
-    let o = cat.overview()?;
+    let o = cat.overview(all)?;
     let places = cat.places()?;
     let sources = cat
         .sources()?
@@ -174,6 +176,7 @@ fn home(app: State<App>) -> Reply<Home> {
             disk: s.disk,
             last_scan: s.last_scan,
             complete: s.complete,
+            personal: s.personal,
         })
         .collect();
     Ok(Home {
@@ -183,6 +186,7 @@ fn home(app: State<App>) -> Reply<Home> {
         safe: o.safe,
         safe_bytes: o.safe_bytes,
         unreadable: o.unreadable,
+        hidden: o.hidden,
         rules: cat.rules()?.len(),
         damaged: cat.damaged()?.len(),
     })
@@ -226,6 +230,37 @@ fn add(app: State<App>, path: String, disk: String) -> Reply<String> {
         .expect("unbounded range");
     cat.add_source(&name, Path::new(&path), Some(&disk))?;
     Ok(name)
+}
+
+/// Registers the drives of this computer and returns the sources to scan.
+/// Drives of another physical disk get the drive letter in their name.
+#[tauri::command(async)]
+fn add_computer(app: State<App>, label: String) -> Reply<Vec<String>> {
+    let cat = app.open()?;
+    let mut names = Vec::new();
+    for root in lastcopy_core::computer_roots() {
+        let path = display_path(&root);
+        let taken = cat.sources()?.iter().any(|s| s.disk == label);
+        let disk = if taken {
+            format!("{label} ({})", path.trim_end_matches(['\\', '/']))
+        } else {
+            label.clone()
+        };
+        let name = format!("{label} / {path}");
+        match cat.add_personal(&name, &root, &disk) {
+            Ok(_) => names.push(name),
+            Err(e) => match e.downcast_ref::<Problem>() {
+                // Already in the list, by itself or as part of something larger.
+                Some(Problem::Overlaps(name) | Problem::NameTaken(name)) => {
+                    names.push(name.clone())
+                }
+                // An empty card reader or a locked drive.
+                Some(Problem::NotAFolder(_)) => {}
+                _ => return Err(e.into()),
+            },
+        }
+    }
+    Ok(names)
 }
 
 /// Runs one long job at a time and reports its progress to the window.
@@ -433,6 +468,8 @@ struct GroupView {
 
 #[derive(Serialize)]
 struct Groups {
+    /// Contents made by programs, listed last when shown.
+    hidden: usize,
     total: usize,
     /// Space taken by all copies but the first.
     repeated_bytes: u64,
@@ -440,9 +477,19 @@ struct Groups {
 }
 
 #[tauri::command(async)]
-fn groups(app: State<App>, search: String) -> Reply<Groups> {
-    let all = app.open()?.groups(&search)?;
+fn groups(app: State<App>, search: String, all: bool) -> Reply<Groups> {
+    let show_junk = all || !search.trim().is_empty();
+    let (junk, mut all): (Vec<_>, Vec<_>) = app
+        .open()?
+        .groups(&search)?
+        .into_iter()
+        .partition(|g| g.junk);
+    let hidden = junk.len();
+    if show_junk {
+        all.extend(junk);
+    }
     Ok(Groups {
+        hidden,
         total: all.len(),
         repeated_bytes: all
             .iter()
@@ -582,8 +629,8 @@ fn stop(app: State<App>) {
 }
 
 #[tauri::command(async)]
-fn single(app: State<App>, disk: Option<String>) -> Reply<Rows> {
-    Ok(app.open()?.single_copies(disk.as_deref())?.into())
+fn single(app: State<App>, disk: Option<String>, all: bool) -> Reply<Rows> {
+    Ok(app.open()?.single_copies(disk.as_deref(), all)?.into())
 }
 
 #[tauri::command(async)]
@@ -710,6 +757,7 @@ fn main() {
             home,
             pick,
             add,
+            add_computer,
             scan,
             stop,
             single,

@@ -17,13 +17,14 @@
   </header>
   <h2 id="disksHead" data-t="disks"></h2>
   <div id="disks"></div>
+  <button id="pc" class="main" data-t="scanPc"></button>
   <button id="add" class="main" data-t="add"></button>
 </aside>
 <main>
   <section id="welcome" hidden>
     <h2 data-t="welcome"></h2>
     <ol><li data-t="step1"></li><li data-t="step2"></li><li data-t="step3"></li></ol>
-    <button id="add2" class="main" data-t="add"></button>
+    <div class="line left wrap"><button id="pc2" class="main" data-t="scanPc"></button><button id="add2" data-t="add"></button></div>
     <p class="note" data-t="promise"></p>
   </section>
   <section id="work" hidden>
@@ -73,6 +74,7 @@
         <h2 id="listTitle"></h2>
         <select id="filter"></select>
       </div>
+      <label class="check junk" hidden><input type="checkbox"><span></span></label>
       <div id="list"></div>
     </div>
     <div id="view-same" class="view">
@@ -81,6 +83,7 @@
         <p id="sameNote" class="note"></p>
       </div>
       <input id="search" type="search">
+      <label class="check junk" hidden><input type="checkbox"><span></span></label>
       <div id="groups"></div>
     </div>
     <div id="view-compare" class="view">

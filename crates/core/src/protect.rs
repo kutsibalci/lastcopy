@@ -91,7 +91,8 @@ impl Catalog {
         Ok(())
     }
 
-    /// Checks every rule. Damaged files do not count as copies.
+    /// Checks every rule. Damaged files do not count as copies, and files made
+    /// by programs need no protection.
     pub fn protection(&self) -> Result<Vec<RuleStatus>> {
         let mut status: Vec<RuleStatus> = self
             .rules()?
@@ -114,7 +115,7 @@ impl Catalog {
         let mut q = self.db.prepare(
             "SELECT f.hash, s.name, f.path, f.size, s.disk
              FROM files f JOIN sources s ON s.id = f.source_id
-             WHERE f.size > 0 AND NOT EXISTS (
+             WHERE f.size > 0 AND f.junk = 0 AND NOT EXISTS (
                  SELECT 1 FROM damage d WHERE d.source_id = f.source_id AND d.path = f.path)
              ORDER BY f.hash, s.name, f.path",
         )?;

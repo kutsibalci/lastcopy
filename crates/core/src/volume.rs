@@ -24,6 +24,16 @@ pub fn readers(root: &Path) -> usize {
     }
 }
 
+/// Where the files of this computer are: its built-in drives, or the home
+/// folder on systems that keep everything there.
+#[cfg(not(windows))]
+pub fn computer() -> Vec<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .into_iter()
+        .collect()
+}
+
 #[cfg(target_os = "linux")]
 fn spins(root: &Path) -> Option<bool> {
     crate::linux::spins(&volume_of(root).device?)
@@ -70,7 +80,7 @@ pub fn relocate(_root: &Path, _serial: &str) -> Option<PathBuf> {
 #[cfg(windows)]
 use windows::spins;
 #[cfg(windows)]
-pub use windows::{relocate, volume_of};
+pub use windows::{computer, relocate, volume_of};
 
 #[cfg(windows)]
 mod windows {
@@ -191,26 +201,61 @@ mod windows {
         Some(format!("disk {}:{}", n.DeviceType, n.DeviceNumber))
     }
 
+    fn property(id: i32) -> STORAGE_PROPERTY_QUERY {
+        STORAGE_PROPERTY_QUERY {
+            PropertyId: id,
+            QueryType: PropertyStandardQuery,
+            AdditionalParameters: [0],
+        }
+    }
+
+    fn is_usb(mount: &[u16]) -> Option<bool> {
+        // SAFETY: this property fills in a STORAGE_DEVICE_DESCRIPTOR; a longer
+        // answer is cut to the structure's size.
+        let device: STORAGE_DEVICE_DESCRIPTOR = unsafe {
+            query(
+                mount,
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                Some(&property(StorageDeviceProperty)),
+            )
+        }?;
+        Some(device.BusType == BusTypeUsb)
+    }
+
+    /// The built-in drives. External ones are added by the user, who knows
+    /// which of them are backups.
+    pub fn computer() -> Vec<PathBuf> {
+        const DRIVE_FIXED: u32 = 3;
+        // SAFETY: no arguments.
+        let drives = unsafe { GetLogicalDrives() };
+        (0..26u8)
+            .filter(|i| drives & (1 << i) != 0)
+            .map(|i| PathBuf::from(format!("{}:\\", (b'A' + i) as char)))
+            .filter(|root| {
+                let mount = wide(root);
+                // SAFETY: mount is NUL-terminated.
+                (unsafe { GetDriveTypeW(mount.as_ptr()) }) == DRIVE_FIXED
+                    && is_usb(&mount) != Some(true)
+            })
+            .collect()
+    }
+
     /// Whether a disk has moving parts. None for USB, whose adapters often
     /// report a solid state drive as a hard disk, and for anything unknown.
     pub fn spins(root: &Path) -> Option<bool> {
         let mount = mount_of(root)?;
-        let ask = |id| STORAGE_PROPERTY_QUERY {
-            PropertyId: id,
-            QueryType: PropertyStandardQuery,
-            AdditionalParameters: [0],
-        };
-        let code = IOCTL_STORAGE_QUERY_PROPERTY;
-        // SAFETY: each property is paired with the structure it fills in.
-        let seek: DEVICE_SEEK_PENALTY_DESCRIPTOR =
-            unsafe { query(&mount, code, Some(&ask(StorageDeviceSeekPenaltyProperty))) }?;
+        // SAFETY: this property fills in a DEVICE_SEEK_PENALTY_DESCRIPTOR.
+        let seek: DEVICE_SEEK_PENALTY_DESCRIPTOR = unsafe {
+            query(
+                &mount,
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                Some(&property(StorageDeviceSeekPenaltyProperty)),
+            )
+        }?;
         if seek.IncursSeekPenalty == 0 {
             return Some(false);
         }
-        // SAFETY: as above; longer answers are cut to the structure's size.
-        let device: STORAGE_DEVICE_DESCRIPTOR =
-            unsafe { query(&mount, code, Some(&ask(StorageDeviceProperty))) }?;
-        (device.BusType != BusTypeUsb).then_some(true)
+        (!is_usb(&mount)?).then_some(true)
     }
 
     pub fn volume_of(path: &Path) -> Volume {

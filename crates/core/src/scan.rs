@@ -32,6 +32,9 @@ const SYSTEM_FOLDERS: [&str; 5] = [
 /// Files the system recreates by itself.
 const SYSTEM_FILES: [&str; 4] = ["Thumbs.db", "desktop.ini", ".DS_Store", DUPLICATE_LIST];
 
+/// Memory that Windows keeps at the top of a drive.
+const SWAP_FILES: [&str; 3] = ["pagefile.sys", "hiberfil.sys", "swapfile.sys"];
+
 /// Written by backups that leave out repeats.
 pub(crate) const DUPLICATE_LIST: &str = "lastcopy-duplicates.csv";
 
@@ -91,7 +94,7 @@ impl Catalog {
     ) -> Result<ScanSummary> {
         let source = self.source(name)?;
         let root = self.locate(name, opts.accept_changes)?;
-        let Listing { found, mut issues } = walk(&root, &progress)?;
+        let Listing { found, mut issues } = walk(&root, &self.scope(&source, &root)?, &progress)?;
 
         let mut known: HashMap<String, (u64, i64, [u8; 32])> = HashMap::new();
         {
@@ -248,6 +251,7 @@ impl Catalog {
                  AND f.mtime = damage.mtime AND f.hash <> damage.old_hash)",
             [source.id],
         )?;
+        crate::catalog::mark_junk(&tx, source.id)?;
         tx.execute("DELETE FROM issues WHERE source_id = ?1", [source.id])?;
         for (path, message) in &issues {
             tx.execute(
@@ -266,10 +270,10 @@ impl Catalog {
 }
 
 /// Lists regular files, staying on one file system. Links are not followed.
-fn walk(root: &Path, report: Report) -> Result<Listing> {
+fn walk(root: &Path, scope: &Scope, report: Report) -> Result<Listing> {
     let mut found: Vec<Found> = Vec::new();
     let mut issues = Vec::new();
-    for (n, entry) in entries(root).enumerate() {
+    for (n, entry) in entries(root, scope).enumerate() {
         if n % 256 == 0 {
             let now = Progress {
                 listing: true,
@@ -313,26 +317,70 @@ fn walk(root: &Path, report: Report) -> Result<Listing> {
     Ok(Listing { found, issues })
 }
 
+/// What a source leaves out besides system data.
+#[derive(Default)]
+pub(crate) struct Scope {
+    personal: bool,
+    /// The root is the top of a drive.
+    drive: bool,
+    /// Folders that other sources take care of.
+    others: HashSet<PathBuf>,
+}
+
+impl Scope {
+    fn skips(&self, e: &walkdir::DirEntry) -> bool {
+        if !self.personal || e.depth() == 0 {
+            return false;
+        }
+        if e.file_type().is_dir() {
+            self.others.contains(e.path())
+                || crate::junk::skip_folder(e.path(), e.depth(), self.drive)
+        } else {
+            crate::junk::skip_file(&e.file_name().to_string_lossy())
+        }
+    }
+}
+
+impl Catalog {
+    pub(crate) fn scope(&self, source: &crate::Source, root: &Path) -> Result<Scope> {
+        if !source.personal {
+            return Ok(Scope::default());
+        }
+        let others = self.sources()?.into_iter().filter(|s| s.id != source.id);
+        Ok(Scope {
+            personal: true,
+            drive: root.parent().is_none(),
+            others: others.map(|s| s.root).collect(),
+        })
+    }
+}
+
 /// Everything below a folder, without other disks and system data.
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn entries(root: &Path) -> impl Iterator<Item = walkdir::Result<walkdir::DirEntry>> {
+pub(crate) fn entries<'a>(
+    root: &Path,
+    scope: &'a Scope,
+) -> impl Iterator<Item = walkdir::Result<walkdir::DirEntry>> + 'a {
     WalkDir::new(root)
         .same_file_system(true)
         .into_iter()
-        .filter_entry(|e| !is_system(e))
+        .filter_entry(|e| !is_system(e) && !scope.skips(e))
 }
 
 /// Btrfs subvolumes look like other file systems but belong to the disk, so
 /// this stops at mount points instead.
 #[cfg(target_os = "linux")]
-pub(crate) fn entries(root: &Path) -> impl Iterator<Item = walkdir::Result<walkdir::DirEntry>> {
+pub(crate) fn entries<'a>(
+    root: &Path,
+    scope: &'a Scope,
+) -> impl Iterator<Item = walkdir::Result<walkdir::DirEntry>> + 'a {
     let mounts: HashSet<PathBuf> = crate::linux::mounts()
         .into_iter()
         .map(|m| m.point)
         .collect();
     WalkDir::new(root).into_iter().filter_entry(move |e| {
         let other_disk = e.depth() > 0 && e.file_type().is_dir() && mounts.contains(e.path());
-        !other_disk && !is_system(e) && !is_snapshots(e)
+        !other_disk && !is_system(e) && !is_snapshots(e) && !scope.skips(e)
     })
 }
 
@@ -352,7 +400,7 @@ fn is_system(e: &walkdir::DirEntry) -> bool {
     if e.file_type().is_dir() {
         e.depth() == 1 && is(&SYSTEM_FOLDERS)
     } else {
-        is(&SYSTEM_FILES)
+        is(&SYSTEM_FILES) || (e.depth() == 1 && is(&SWAP_FILES))
     }
 }
 

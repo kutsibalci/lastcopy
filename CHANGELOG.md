@@ -1,5 +1,18 @@
 # Değişiklikler / Changelog
 
+## 0.10.0
+
+- **Bu bilgisayarı tara:** klasör seçmeden bütün bilgisayarı tarar, dosyaların kaç yerde durduğunu gösterir. Windows,
+  programlar ve program verileri (AppData) atlanır. USB diskleri kendin eklersin.
+- **Önemsiz dosyaları gizle:** derleme çıktıları, önbellek ve geçici dosyalar artık listelerde görünmez. Bir tıkla geri
+  gelir. "Silebilir miyim?" sorusunda her dosya yine hesaba katılır.
+
+Güncellemek için `lastcopy-kurulum.exe` dosyasını indirip çalıştır ve "Yeniden kur" de. Kayıtların kalır.
+
+Scan the whole computer with one click, without choosing folders, and hide files made by programs (build output, caches,
+temporary files). Whether a disk can be wiped still depends on every file. To update, download and run
+`lastcopy-kurulum.exe` and choose "Install again".
+
 ## 0.9.2
 
 - Tarama hızlandı: SSD'de aynı anda daha çok dosya okunur, dahili mekanik diskte tek tek okunur.

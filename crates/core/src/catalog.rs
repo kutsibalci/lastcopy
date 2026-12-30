@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS sources (
     last_scan INTEGER,                -- unix seconds of last finished scan
     complete  INTEGER NOT NULL DEFAULT 0,
     volume    TEXT,                   -- volume serial, where known
-    whole     INTEGER NOT NULL DEFAULT 0  -- root is the top of its volume
+    whole     INTEGER NOT NULL DEFAULT 0, -- root is the top of its volume
+    personal  INTEGER NOT NULL DEFAULT 0  -- skips programs and their data
 );
 CREATE TABLE IF NOT EXISTS files (
     source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS files (
     size      INTEGER NOT NULL,
     mtime     INTEGER NOT NULL,       -- nanoseconds
     hash      BLOB NOT NULL,
+    junk      INTEGER NOT NULL DEFAULT 0, -- made by a program, see junk.rs
     PRIMARY KEY (source_id, path)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS files_by_hash ON files(hash);
@@ -58,7 +60,7 @@ CREATE TABLE IF NOT EXISTS places (disk TEXT PRIMARY KEY, place TEXT NOT NULL);
 
 /// Number of distinct disks holding each content. Empty files are ignored.
 const COPIES: &str = "
-    SELECT f.hash AS hash, MAX(f.size) AS size, COUNT(DISTINCT s.disk) AS disks
+    SELECT f.hash AS hash, MAX(f.size) AS size, COUNT(DISTINCT s.disk) AS disks, MIN(f.junk) AS junk
     FROM files f JOIN sources s ON s.id = f.source_id
     WHERE f.size > 0 GROUP BY f.hash";
 
@@ -77,6 +79,8 @@ pub struct Source {
     pub volume: Option<String>,
     /// The whole volume is covered, not just a folder on it.
     pub whole: bool,
+    /// A whole computer without its programs. Never a basis for wiping.
+    pub personal: bool,
 }
 
 /// What would happen if a folder were added.
@@ -118,6 +122,8 @@ pub struct Overview {
     pub safe: u64,
     pub safe_bytes: u64,
     pub unreadable: u64,
+    /// Contents made by programs, left out of the numbers above.
+    pub hidden: u64,
 }
 
 #[derive(Debug)]
@@ -158,11 +164,27 @@ impl Catalog {
                  ALTER TABLE sources ADD COLUMN whole INTEGER NOT NULL DEFAULT 0;",
             )?;
         }
+        let old_files = db.prepare("SELECT junk FROM files").is_err();
+        if db.prepare("SELECT personal FROM sources").is_err() {
+            db.execute_batch("ALTER TABLE sources ADD COLUMN personal INTEGER NOT NULL DEFAULT 0")?;
+        }
+        if old_files {
+            db.execute_batch("ALTER TABLE files ADD COLUMN junk INTEGER NOT NULL DEFAULT 0")?;
+            let tx = db.unchecked_transaction()?;
+            for s in Self::list(&tx)? {
+                mark_junk(&tx, s.id)?;
+            }
+            tx.commit()?;
+        }
         Ok(Self { db })
     }
 
     /// Looks at a folder without registering it.
     pub fn probe(&self, root: &Path) -> Result<Probe> {
+        self.probe_as(root, false)
+    }
+
+    fn probe_as(&self, root: &Path, personal: bool) -> Result<Probe> {
         let root = root
             .canonicalize()
             .ok()
@@ -177,7 +199,12 @@ impl Catalog {
                 (Some(a), Some(b)) => a == b,
                 _ => connected && there.device.is_some() && there.device == volume.device,
             };
-            if same_volume && (root.starts_with(&s.root) || s.root.starts_with(&root)) {
+            // Inside a whole computer, other sources look after themselves.
+            let allowed = root != s.root
+                && ((s.personal && root.starts_with(&s.root))
+                    || (personal && s.root.starts_with(&root)));
+            let overlaps = root.starts_with(&s.root) || s.root.starts_with(&root);
+            if same_volume && overlaps && !allowed {
                 return Err(Problem::Overlaps(s.name).into());
             }
             let same_device = connected && there.device.is_some() && there.device == volume.device;
@@ -196,10 +223,30 @@ impl Catalog {
     /// Registers a folder. Without an explicit `disk`, a folder on the same
     /// physical disk as a known source joins that source's disk.
     pub fn add_source(&self, name: &str, root: &Path, disk: Option<&str>) -> Result<AddedSource> {
-        if self.sources()?.iter().any(|s| s.name == name) {
+        self.register(name, root, disk, false)
+    }
+
+    /// Registers a drive or home folder without programs and their data. Folders
+    /// that are registered on their own are left to those sources.
+    /// The disk is called `new_disk` unless it is already known.
+    pub fn add_personal(&self, name: &str, root: &Path, new_disk: &str) -> Result<AddedSource> {
+        let known = self.probe_as(root, true)?.known_disk;
+        let disk = known.as_deref().unwrap_or(new_disk);
+        self.register(name, root, Some(disk), true)
+    }
+
+    fn register(
+        &self,
+        name: &str,
+        root: &Path,
+        disk: Option<&str>,
+        personal: bool,
+    ) -> Result<AddedSource> {
+        let sources = self.sources()?;
+        if sources.iter().any(|s| s.name == name) {
             return Err(Problem::NameTaken(name.into()).into());
         }
-        let probe = self.probe(root)?;
+        let probe = self.probe_as(root, personal)?;
         let root_text = probe
             .root
             .to_str()
@@ -209,16 +256,38 @@ impl Catalog {
             .map(String::from)
             .or(probe.known_disk)
             .unwrap_or_else(|| name.to_string());
-        self.db.execute(
-            "INSERT INTO sources (name, root, disk, volume, whole) VALUES (?1, ?2, ?3, ?4, ?5)",
+        let volume = volume_of(&probe.root).serial;
+        let tx = self.db.unchecked_transaction()?;
+        // The new source takes over its files; counted twice, one file would
+        // look like two copies.
+        for s in sources.iter().filter(|s| s.personal && s.volume == volume) {
+            if let Ok(below) = probe.root.strip_prefix(&s.root) {
+                let mut from = below.to_string_lossy().into_owned();
+                from.push(std::path::MAIN_SEPARATOR);
+                for table in ["files", "issues", "damage"] {
+                    tx.execute(
+                        &format!(
+                            "DELETE FROM {table}
+                             WHERE source_id = ?1 AND substr(path, 1, length(?2)) = ?2"
+                        ),
+                        params![s.id, from],
+                    )?;
+                }
+            }
+        }
+        tx.execute(
+            "INSERT INTO sources (name, root, disk, volume, whole, personal)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 name,
                 root_text,
                 disk,
-                volume_of(&probe.root).serial,
-                probe.whole
+                volume,
+                probe.whole && !personal,
+                personal
             ],
         )?;
+        tx.commit()?;
         Ok(AddedSource { disk, joined })
     }
 
@@ -261,8 +330,12 @@ impl Catalog {
     }
 
     pub fn sources(&self) -> Result<Vec<Source>> {
-        let mut q = self.db.prepare(
-            "SELECT id, name, root, disk, last_scan, complete, volume, whole FROM sources ORDER BY name",
+        Self::list(&self.db)
+    }
+
+    fn list(db: &Connection) -> Result<Vec<Source>> {
+        let mut q = db.prepare(
+            "SELECT id, name, root, disk, last_scan, complete, volume, whole, personal FROM sources ORDER BY name",
         )?;
         let rows = q.query_map([], |r| {
             Ok(Source {
@@ -274,6 +347,7 @@ impl Catalog {
                 complete: r.get(5)?,
                 volume: r.get(6)?,
                 whole: r.get(7)?,
+                personal: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -286,14 +360,18 @@ impl Catalog {
             .ok_or_else(|| Problem::UnknownSource(name.into()).into())
     }
 
-    pub fn overview(&self) -> Result<Overview> {
+    /// Unless `all`, contents made by programs are only counted in `hidden`.
+    pub fn overview(&self, all: bool) -> Result<Overview> {
         let mut o = self.db.query_row(
             &format!(
-                "SELECT COALESCE(SUM(disks = 1), 0), COALESCE(SUM(size * (disks = 1)), 0),
-                        COALESCE(SUM(disks > 1), 0), COALESCE(SUM(size * (disks > 1)), 0)
-                 FROM ({COPIES})"
+                "SELECT COALESCE(SUM(shown * (disks = 1)), 0),
+                        COALESCE(SUM(shown * size * (disks = 1)), 0),
+                        COALESCE(SUM(shown * (disks > 1)), 0),
+                        COALESCE(SUM(shown * size * (disks > 1)), 0),
+                        COALESCE(SUM(junk), 0)
+                 FROM (SELECT *, (?1 OR junk = 0) AS shown FROM ({COPIES}))"
             ),
-            [],
+            [all],
             |r| {
                 Ok(Overview {
                     single_copy: r.get::<_, i64>(0)? as u64,
@@ -301,6 +379,7 @@ impl Catalog {
                     safe: r.get::<_, i64>(2)? as u64,
                     safe_bytes: r.get::<_, i64>(3)? as u64,
                     unreadable: 0,
+                    hidden: r.get::<_, i64>(4)? as u64,
                 })
             },
         )?;
@@ -311,16 +390,17 @@ impl Catalog {
         Ok(o)
     }
 
-    /// Files whose content is on a single disk, largest first.
-    pub fn single_copies(&self, disk: Option<&str>) -> Result<Vec<FileEntry>> {
+    /// Files whose content is on a single disk, largest first. Those made by
+    /// programs come last, or not at all unless `all`.
+    pub fn single_copies(&self, disk: Option<&str>, all: bool) -> Result<Vec<FileEntry>> {
         let mut q = self.db.prepare(&format!(
             "SELECT s.name, f.path, f.size
              FROM files f JOIN sources s ON s.id = f.source_id
              JOIN ({COPIES}) c ON c.hash = f.hash
-             WHERE c.disks = 1 AND (?1 IS NULL OR s.disk = ?1)
-             ORDER BY f.size DESC, s.name, f.path"
+             WHERE c.disks = 1 AND (?1 IS NULL OR s.disk = ?1) AND (?2 OR c.junk = 0)
+             ORDER BY c.junk, f.size DESC, s.name, f.path"
         ))?;
-        let rows = q.query_map([disk], |r| {
+        let rows = q.query_map(params![disk, all], |r| {
             Ok(FileEntry {
                 source: r.get(0)?,
                 path: r.get(1)?,
@@ -373,7 +453,7 @@ impl Catalog {
         Ok(WipeReport {
             disk: disk.to_string(),
             roots: here.iter().map(|s| s.root.clone()).collect(),
-            only_here: self.single_copies(Some(disk))?,
+            only_here: self.single_copies(Some(disk), true)?,
             issues: self.issues(Some(disk))?,
             unfinished: here
                 .iter()
@@ -384,4 +464,20 @@ impl Catalog {
             oldest_evidence,
         })
     }
+}
+
+/// Records which files of a source were made by programs.
+pub(crate) fn mark_junk(db: &Connection, source: i64) -> Result<()> {
+    let rows: Vec<(String, bool)> = db
+        .prepare("SELECT path, junk FROM files WHERE source_id = ?1")?
+        .query_map([source], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let (paths, before): (Vec<String>, Vec<bool>) = rows.into_iter().unzip();
+    let mut q = db.prepare("UPDATE files SET junk = ?3 WHERE source_id = ?1 AND path = ?2")?;
+    for ((path, before), junk) in paths.iter().zip(before).zip(crate::junk::classify(&paths)) {
+        if junk != before {
+            q.execute(params![source, path, junk])?;
+        }
+    }
+    Ok(())
 }

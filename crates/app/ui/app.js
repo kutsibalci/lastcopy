@@ -11,6 +11,8 @@ let queue = [];        // sources waiting for a scan
 let view = null;       // open tab
 let choices = [];      // what the compare and backup lists offer
 let target = null;     // chosen backup folder
+let hideJunk = true;   // leave out files made by programs
+try { hideJunk = localStorage.getItem("hideJunk") !== "no"; } catch {}
 
 const num = n => new Intl.NumberFormat(lang).format(n);
 function size(b) {
@@ -156,7 +158,7 @@ function drawDisks() {
         await invoke("forget", { name: s.name }).catch(fail);
         refresh();
       };
-      body.append(el("div", { className: "source" }, el("span", { textContent: s.root, title: s.root }), drop));
+      body.append(el("div", { className: "source" }, el("span", { textContent: s.personal ? t.noPrograms(s.root) : s.root, title: s.root }), drop));
     }
     const place = el("button", { textContent: sources[0].place ? t.placeSet(sources[0].place) : t.placeNone });
     place.onclick = () => askPlace(disk, sources[0].place);
@@ -181,12 +183,13 @@ async function askPlace(disk, now) {
 }
 
 async function refresh() {
-  state = await invoke("home");
+  state = await invoke("home", { all: !hideJunk });
   const disks = drawDisks();
   const any = state.sources.length > 0;
   $("welcome").hidden = any;
   $("work").hidden = !any;
   $("add").hidden = $("disksHead").hidden = !any;
+  $("pc").hidden = !any || state.sources.some(s => s.personal);
   if (!any) return;
 
   view ??= state.rules ? "protect" : "single";
@@ -328,8 +331,9 @@ async function checkHealth() {
 
 async function drawGroups() {
   const search = $("search").value;
-  const g = await invoke("groups", { search });
+  const g = await invoke("groups", { search, all: !hideJunk });
   if (search !== $("search").value) return; // a newer search is on its way
+  drawJunk("same", search.trim() ? 0 : g.hidden);
   $("sameHead").textContent = search.trim() ? t.found(num(g.total)) : g.total ? t.same(num(g.total), g.total === 1) : t.sameNone;
   $("sameNote").textContent = !search.trim() && g.total ? t.sameNote(size(g.repeated_bytes)) : "";
   const box = g.groups.map(x => {
@@ -344,6 +348,15 @@ async function drawGroups() {
   });
   if (g.total > g.groups.length) box.push(para(t.more(num(g.total - g.groups.length)), "note"));
   $("groups").replaceChildren(...box);
+}
+
+/** The switch for files made by programs, only where there are any. */
+function drawJunk(tab, count) {
+  const box = $("view-" + tab).querySelector(".junk");
+  box.hidden = !count;
+  box.title = t.junkNote;
+  box.querySelector("input").checked = hideJunk;
+  box.querySelector("span").textContent = t.hideJunk(num(count));
 }
 
 const big = (text, className) => el("p", { className: "big " + className, textContent: text });
@@ -496,7 +509,8 @@ async function drawList() {
   const f = $("filter").value;
   const bad = f === "bad";
   $("listTitle").textContent = bad ? t.listBad : t.listSingle;
-  const data = await invoke(bad ? "issues" : "single", { disk: f.startsWith("d:") ? f.slice(2) : null });
+  const data = await invoke(bad ? "issues" : "single", { disk: f.startsWith("d:") ? f.slice(2) : null, all: !hideJunk });
+  drawJunk("single", bad ? 0 : state.hidden);
   $("list").replaceChildren(data.total ? table(data) : para(t.empty, "note"));
 }
 
@@ -540,6 +554,16 @@ async function add() {
     const name = await invoke("add", { path: p.path, disk });
     await refresh();
     enqueue([name]);
+  } catch (e) { fail(e); }
+}
+
+/** Adds the drives of this computer without asking for folders. */
+async function addComputer() {
+  try {
+    const names = await invoke("add_computer", { label: t.thisPc });
+    view = "same";
+    await refresh();
+    enqueue(names);
   } catch (e) { fail(e); }
 }
 
@@ -653,6 +677,12 @@ window.__TAURI__.event.listen("scan", ({ payload: p }) => {
   }
 });
 $("add").onclick = $("add2").onclick = add;
+$("pc").onclick = $("pc2").onclick = addComputer;
+for (const box of document.querySelectorAll(".junk input")) box.onchange = () => {
+  hideJunk = box.checked;
+  try { localStorage.setItem("hideJunk", hideJunk ? "yes" : "no"); } catch {}
+  refresh().catch(fail);
+};
 $("dNo").onclick = () => $("dialog").close("no");
 $("stop").onclick = () => invoke("stop");
 $("filter").onchange = () => drawList().catch(fail);
