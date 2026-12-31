@@ -1,6 +1,6 @@
 # lastcopy
 
-**Which of your files have only one copy? Find out before the disk dies.**
+**If your computer broke today, which files would you lose? Find out, and back them up with one button.**
 
 [![CI](https://github.com/kutsibalci/lastcopy/actions/workflows/ci.yml/badge.svg)](https://github.com/kutsibalci/lastcopy/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
@@ -12,13 +12,20 @@ not, and can back up the rest. **It never deletes, moves or changes your existin
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
-  <img src="docs/light.png" alt="The single copies tab, in Turkish: 11 files have one copy, 32 are safe">
+  <img src="docs/light.png" alt="The first page, in Turkish: files that would be lost with this computer, by kind">
 </picture>
 
 > [!NOTE]
-> Version 0.10 is an early release. Try it on unimportant files first, and do not wipe a disk on lastcopy's word alone.
+> Version 0.11 is an early release. Try it on unimportant files first, and do not wipe a disk on lastcopy's word alone.
 
-## Features
+## How to use it
+
+1. Press **Check**. It tells how many files on your computer have no copy on another disk.
+2. Connect your external disk, press **Back up to my disk** and choose it. What is already there is skipped.
+
+The first check reads every file and can take long on a large disk. You can stop it and continue later.
+
+## Other tools
 
 | | |
 |---|---|

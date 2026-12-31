@@ -8,26 +8,40 @@
 <script src="text.js" defer></script>
 <script src="app.js" defer></script>
 </head>
-<body>
+<body class="simple">
 <aside>
   <header>
     <svg class="logo" viewBox="0 0 34 34" aria-hidden="true"><path d="M13 4h13a4 4 0 0 1 4 4v13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><rect x="4" y="11" width="19" height="19" rx="4" fill="#6fa3e0"/></svg>
     <h1>lastcopy</h1>
     <button id="lang" class="quiet"></button>
   </header>
+  <button id="back" class="quiet" data-t="back"></button>
   <h2 id="disksHead" data-t="disks"></h2>
   <div id="disks"></div>
   <button id="pc" class="main" data-t="scanPc"></button>
   <button id="add" class="main" data-t="add"></button>
 </aside>
 <main>
-  <section id="welcome" hidden>
-    <h2 data-t="welcome"></h2>
-    <ol><li data-t="step1"></li><li data-t="step2"></li><li data-t="step3"></li></ol>
-    <div class="line left wrap"><button id="pc2" class="main" data-t="scanPc"></button><button id="add2" data-t="add"></button></div>
-    <p class="note" data-t="promise"></p>
+  <header id="top">
+    <svg class="logo" viewBox="0 0 34 34" aria-hidden="true"><path d="M13 4h13a4 4 0 0 1 4 4v13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><rect x="4" y="11" width="19" height="19" rx="4" fill="#6fa3e0"/></svg>
+    <strong>lastcopy</strong>
+    <button id="tools" class="quiet" data-t="tools"></button>
+    <button id="lang2" class="quiet"></button>
+  </header>
+  <div id="scan" hidden>
+    <div class="line"><strong id="scanTitle"></strong><button id="stop" data-t="stop"></button></div>
+    <progress id="bar" aria-labelledby="scanTitle"></progress>
+    <div class="line note"><span id="scanText"></span><span id="scanLeft"></span></div>
+  </div>
+  <div id="pending" hidden></div>
+  <section id="home">
+    <h2 id="homeHead" role="status"></h2>
+    <p id="homeNote"></p>
+    <div id="lost"></div>
+    <div class="buttons"><button id="save" class="main" data-t="saveToDisk"></button><button id="check"></button></div>
+    <div id="homeMore"></div>
   </section>
-  <section id="work" hidden>
+  <section id="work">
     <nav id="tabs">
       <button data-view="protect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span data-t="tabProtect"></span></button>
       <button data-view="single"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/></svg><span data-t="tabSingle"></span></button>
@@ -36,12 +50,6 @@
       <button data-view="backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5l5 5 5-5M4 20h16"/></svg><span data-t="tabBackup"></span></button>
       <button data-view="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span id="tabHealth"></span></button>
     </nav>
-    <div id="scan" hidden>
-      <div class="line"><strong id="scanTitle"></strong><button id="stop" data-t="stop"></button></div>
-      <progress id="bar" aria-labelledby="scanTitle"></progress>
-      <div class="line note"><span id="scanText"></span><span id="scanLeft"></span></div>
-    </div>
-    <div id="pending" hidden></div>
     <div id="view-protect" class="view">
       <div class="hero"><p id="proHead" class="big" role="status"></p><p id="proNote" class="note"></p></div>
       <div id="rules"></div>

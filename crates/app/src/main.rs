@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use anyhow::Context;
 use lastcopy_core::{
     display_path, BackupMode, Catalog, FileEntry, Issue, Problem, Progress, ScanOptions,
 };
@@ -557,11 +558,95 @@ fn target_view(cat: &Catalog, folder: &Path) -> Reply<Target> {
     Ok(target)
 }
 
-fn mode(exact: bool) -> BackupMode {
-    if exact {
-        BackupMode::Exact
-    } else {
-        BackupMode::OneOfEach
+fn mode(name: &str) -> anyhow::Result<BackupMode> {
+    MODES
+        .into_iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, m)| m)
+        .context("unknown kind of backup")
+}
+
+const MODES: [(&str, BackupMode); 3] = [
+    ("one", BackupMode::OneOfEach),
+    ("exact", BackupMode::Exact),
+    ("missing", BackupMode::Missing),
+];
+
+/// What would be lost with this computer, for the first page.
+#[derive(Serialize)]
+struct Loss {
+    kinds: Vec<KindLoss>,
+    total: usize,
+    repeated_bytes: u64,
+}
+
+#[derive(Serialize)]
+struct KindLoss {
+    kind: &'static str,
+    bytes: u64,
+    files: Rows,
+}
+
+#[tauri::command(async)]
+fn loss(app: State<App>) -> Reply<Loss> {
+    let e = app.open()?.exposure()?;
+    Ok(Loss {
+        total: e.total,
+        repeated_bytes: e.repeated_bytes,
+        kinds: e
+            .lost
+            .into_iter()
+            .map(|(kind, files)| KindLoss {
+                kind,
+                bytes: files.iter().map(|f| f.size).sum(),
+                files: files.into(),
+            })
+            .collect(),
+    })
+}
+
+#[derive(Serialize)]
+struct DriveView {
+    path: String,
+    label: Option<String>,
+    free: Option<u64>,
+}
+
+#[tauri::command(async)]
+fn drives() -> Vec<DriveView> {
+    lastcopy_core::external_drives()
+        .into_iter()
+        .map(|d| DriveView {
+            path: display_path(&d.path),
+            label: d.label,
+            free: d.free,
+        })
+        .collect()
+}
+
+/// A disk chosen from the list. When only a folder of it is known, the backup
+/// goes there, so that what was found in it counts.
+#[tauri::command(async)]
+fn use_drive(app: State<App>, path: String) -> Reply<Target> {
+    let cat = app.open()?;
+    let folder = Path::new(&path);
+    match cat.probe(folder) {
+        Err(e) => match e.downcast_ref::<Problem>() {
+            Some(Problem::Overlaps(name)) => {
+                let root = cat.locate(name, false)?;
+                let there = folder.canonicalize().map_err(anyhow::Error::from)?;
+                target_view(
+                    &cat,
+                    if there.starts_with(&root) {
+                        &there
+                    } else {
+                        &root
+                    },
+                )
+            }
+            _ => Err(e.into()),
+        },
+        Ok(_) => target_view(&cat, folder),
     }
 }
 
@@ -577,10 +662,10 @@ struct PlanView {
 }
 
 #[tauri::command(async)]
-fn plan(app: State<App>, sources: Vec<String>, target: String, exact: bool) -> Reply<PlanView> {
+fn plan(app: State<App>, sources: Vec<String>, target: String, mode: String) -> Reply<PlanView> {
     let p = app
         .open()?
-        .plan_backup(&sources, Path::new(&target), mode(exact))?;
+        .plan_backup(&sources, Path::new(&target), self::mode(&mode)?)?;
     Ok(PlanView {
         files: p.files,
         bytes: p.bytes,
@@ -605,13 +690,14 @@ fn backup(
     app: State<App>,
     sources: Vec<String>,
     target: String,
-    exact: bool,
+    mode: String,
     disk: String,
 ) -> Reply<Copied> {
     job(&handle, &app, "backup", |progress| {
         let cat = app.open()?;
-        let plan = cat.plan_backup(&sources, Path::new(&target), mode(exact))?;
-        let job = cat.start_job(&sources, Path::new(&target), &disk, mode(exact))?;
+        let mode = self::mode(&mode)?;
+        let plan = cat.plan_backup(&sources, Path::new(&target), mode)?;
+        let job = cat.start_job(&sources, Path::new(&target), &disk, mode)?;
         let plan = plan.for_job(&job);
         let done = plan.run(progress)?;
         cat.end_job(job.id)?;
@@ -676,7 +762,7 @@ struct PendingBackup {
     id: i64,
     sources: Vec<String>,
     disk: String,
-    exact: bool,
+    mode: &'static str,
     connected: bool,
 }
 
@@ -703,7 +789,10 @@ fn pending(app: State<App>) -> Reply<Pending> {
         .map(|j| PendingBackup {
             id: j.id,
             connected: j.locate().is_some() && j.sources.iter().all(reachable),
-            exact: j.mode == BackupMode::Exact,
+            mode: MODES
+                .iter()
+                .find(|(_, m)| *m == j.mode)
+                .map_or("one", |(n, _)| n),
             sources: j.sources,
             disk: j.disk,
         })
@@ -758,6 +847,9 @@ fn main() {
             pick,
             add,
             add_computer,
+            loss,
+            drives,
+            use_drive,
             scan,
             stop,
             single,

@@ -141,7 +141,11 @@ fn nothing_that_existed_is_ever_touched() {
         assert_untouched(&usb_before, &usb, round, "restore");
 
         // Stop a backup at a random moment, then finish it.
-        for mode in [BackupMode::OneOfEach, BackupMode::Exact] {
+        for mode in [
+            BackupMode::OneOfEach,
+            BackupMode::Exact,
+            BackupMode::Missing,
+        ] {
             let stop = random.below(20_000);
             let plan = cat.plan_backup(&["pc".into()], &usb, mode).unwrap();
             if let Err(e) = plan.run(|p| p.bytes_done < stop) {

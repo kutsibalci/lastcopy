@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     sources TEXT NOT NULL,            -- names, one per line
     target  TEXT NOT NULL,
     disk    TEXT NOT NULL,
-    exact   INTEGER NOT NULL,
+    exact   INTEGER NOT NULL,         -- 0 one of each, 1 exact, 2 missing
     token   TEXT NOT NULL,
     volume  TEXT
 );

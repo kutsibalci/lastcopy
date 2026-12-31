@@ -19,6 +19,9 @@ pub enum BackupMode {
     OneOfEach,
     /// Every file and folder, repeats included.
     Exact,
+    /// Each content that no other disk holds, without files made by programs.
+    /// Goes below one folder for the whole computer.
+    Missing,
 }
 
 #[derive(Debug)]
@@ -144,7 +147,11 @@ impl Catalog {
                 })
                 .find(|n| names.insert(n.to_lowercase()))
                 .expect("unbounded range");
-            let folder = target.join(folder_name);
+            let folder = if mode == BackupMode::Missing {
+                target.join(safe_name(&source.disk)).join(below(&root))
+            } else {
+                target.join(folder_name)
+            };
 
             if mode == BackupMode::Exact {
                 let scope = self.scope(&source, &root)?;
@@ -158,9 +165,10 @@ impl Catalog {
                 }
             }
             let mut q = self.db.prepare(
-                "SELECT path, size, mtime, hash FROM files WHERE source_id = ?1 ORDER BY path",
+                "SELECT path, size, mtime, hash FROM files
+                 WHERE source_id = ?1 AND (?2 OR (size > 0 AND junk = 0)) ORDER BY path",
             )?;
-            let mut rows = q.query([source.id])?;
+            let mut rows = q.query(rusqlite::params![source.id, mode != BackupMode::Missing])?;
             while let Some(r) = rows.next()? {
                 let path: String = r.get(0)?;
                 let item = Item {
@@ -180,9 +188,16 @@ impl Catalog {
             }
         }
 
+        if mode == BackupMode::Missing {
+            let safe = self.held_elsewhere(sources, &target)?;
+            let before = files.len();
+            files.retain(|(_, item)| !safe.contains(&item.hash));
+            plan.repeats += before - files.len();
+        }
+
         // Where each content already is, or will be, on the target.
         let mut kept: HashMap<[u8; 32], PathBuf> = HashMap::new();
-        if mode == BackupMode::OneOfEach {
+        if mode != BackupMode::Exact {
             for (_, item) in files.iter().filter(|(_, i)| i.file.size > 0) {
                 if !kept.contains_key(&item.hash) && already_there(item) {
                     kept.insert(item.hash, item.to.clone());
@@ -191,7 +206,7 @@ impl Catalog {
             self.find_on_target(&target, sources, &mut kept)?;
         }
         for (folder, mut item) in files {
-            let single = mode == BackupMode::OneOfEach && item.file.size > 0;
+            let single = mode != BackupMode::Exact && item.file.size > 0;
             match kept.get(&item.hash).filter(|_| single) {
                 Some(place) if *place == item.to => {
                     plan.present += 1;
@@ -199,11 +214,13 @@ impl Catalog {
                 }
                 Some(place) => {
                     plan.repeats += 1;
-                    plan.skipped.push(Skipped {
-                        folder,
-                        path: item.file.path,
-                        kept: display_path(place),
-                    });
+                    if mode == BackupMode::OneOfEach {
+                        plan.skipped.push(Skipped {
+                            folder,
+                            path: item.file.path,
+                            kept: display_path(place),
+                        });
+                    }
                     continue;
                 }
                 None if already_there(&item) => {
@@ -230,6 +247,32 @@ impl Catalog {
         Ok(plan)
     }
 
+    /// Contents with a good copy on a disk that neither holds these sources nor
+    /// is the target, whose files are checked one by one instead.
+    fn held_elsewhere(&self, sources: &[String], target: &Path) -> Result<HashSet<[u8; 32]>> {
+        let volume = volume_of(target);
+        let all = self.sources()?;
+        let own: HashSet<&str> = all
+            .iter()
+            .filter(|s| sources.contains(&s.name))
+            .map(|s| s.disk.as_str())
+            .collect();
+        let mut held = HashSet::new();
+        for s in &all {
+            if own.contains(s.disk.as_str()) || is_on(s, &volume) {
+                continue;
+            }
+            let mut q = self.db.prepare(
+                "SELECT hash FROM files f WHERE source_id = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM damage d WHERE d.source_id = f.source_id AND d.path = f.path)",
+            )?;
+            for hash in q.query_map([s.id], |r| r.get(0))? {
+                held.insert(hash?);
+            }
+        }
+        Ok(held)
+    }
+
     /// Contents that other scans found on the target disk and that are still
     /// there, unchanged.
     fn find_on_target(
@@ -243,13 +286,7 @@ impl Catalog {
             if except.contains(&s.name) {
                 continue;
             }
-            let there = volume_of(&s.root);
-            let same = if volume.serial.is_some() {
-                volume.serial == s.volume && there.serial == s.volume
-            } else {
-                there.device.is_some() && there.device == volume.device
-            };
-            if !same {
+            if !is_on(&s, &volume) {
                 continue;
             }
             let mut q = self
@@ -585,4 +622,31 @@ fn safe_name(name: &str) -> String {
     } else {
         clean
     }
+}
+
+/// Whether a source is on a volume, and connected.
+fn is_on(s: &crate::Source, volume: &crate::volume::Volume) -> bool {
+    let there = volume_of(&s.root);
+    if volume.serial.is_some() {
+        volume.serial == s.volume && there.serial == s.volume
+    } else {
+        there.device.is_some() && there.device == volume.device
+    }
+}
+
+/// A full path as folders below another one: C:\\Users\\x becomes C\\Users\\x.
+fn below(root: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    root.components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => Some(PathBuf::from(n)),
+            Component::Prefix(p) => match p.kind() {
+                Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+                    Some(PathBuf::from((d as char).to_string()))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }

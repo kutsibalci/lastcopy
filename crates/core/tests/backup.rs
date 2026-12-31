@@ -452,3 +452,56 @@ fn unplugging_stops_the_backup_instead_of_failing_every_file() {
     fs::rename(&target, w.path("unplugged")).unwrap();
     assert_eq!(w.cat.jobs().unwrap()[0].locate(), None);
 }
+
+#[test]
+fn only_what_no_other_disk_holds_is_saved() {
+    let mut w = World::new();
+    w.write("pc/a/photo.jpg", "photo");
+    w.write("pc/b/photo again.jpg", "photo");
+    w.write("pc/b/film.mp4", "a film");
+    w.write("pc/thesis.docx", "thesis");
+    w.write("pc/x.tmp", "leftover");
+    w.write("other/film.mp4", "a film");
+    w.write("usb/old/thesis.docx", "thesis");
+    let root = w.path("pc");
+    w.cat.add_personal("pc", &root, "pc").unwrap();
+    w.cat
+        .add_source("other", &w.path("other"), Some("other"))
+        .unwrap();
+    w.cat
+        .add_source("usb", &w.path("usb"), Some("usb"))
+        .unwrap();
+    w.cat.scan("pc", &ScanOptions::default(), |_| true).unwrap();
+    let e = w.cat.exposure().unwrap();
+    assert_eq!(e.total, 3);
+    assert_eq!(e.repeated_bytes, 5);
+    assert_eq!(
+        e.lost
+            .iter()
+            .map(|(k, f)| (*k, f.len()))
+            .collect::<Vec<_>>(),
+        [("photo", 1), ("video", 1), ("document", 1)]
+    );
+    for s in ["other", "usb"] {
+        w.cat.scan(s, &ScanOptions::default(), |_| true).unwrap();
+    }
+    let e = w.cat.exposure().unwrap();
+    assert_eq!(e.lost.len(), 1);
+
+    let names = ["pc".to_string()];
+    let plan = w.cat.plan_backup(&names, &w.path("usb"), Missing).unwrap();
+    assert_eq!(plan.files, 1, "the film and the thesis have a copy");
+    let job = w
+        .cat
+        .start_job(&names, &w.path("usb"), "usb", Missing)
+        .unwrap();
+    assert_eq!(w.cat.jobs().unwrap()[0].mode, Missing);
+    plan.for_job(&job).run(|_| true).unwrap();
+    assert_eq!(files(&w.path("usb")).len(), 2, "no list of repeats");
+    w.cat
+        .scan("usb", &ScanOptions::default(), |_| true)
+        .unwrap();
+    assert!(w.cat.exposure().unwrap().lost.is_empty());
+    let again = w.cat.plan_backup(&names, &w.path("usb"), Missing).unwrap();
+    assert_eq!(again.files, 0);
+}

@@ -1,24 +1,31 @@
 # lastcopy
 
-**Hangi dosyalarının tek kopyası var? Diskin bozulmadan önce öğren.**
+**Bilgisayarın bugün bozulsa hangi dosyaların gider? Öğren ve tek düğmeyle yedekle.**
 
 [![CI](https://github.com/kutsibalci/lastcopy/actions/workflows/ci.yml/badge.svg)](https://github.com/kutsibalci/lastcopy/actions/workflows/ci.yml)
 [![Lisans: GPL v3](https://img.shields.io/badge/lisans-GPL--3.0-blue)](LICENSE)
 
 [English](README.en.md)
 
-lastcopy bilgisayarındaki ve harici disklerindeki dosyaları içeriğine göre karşılaştırır. Neyin yedeği var, neyin yok,
-gösterir. İstersen eksikleri yedekler. **Var olan dosyalarını silmez, taşımaz, değiştirmez.**
+Örneğin 2.000 fotoğrafın var, 1.700'ünü harici diskine atmışsın. lastcopy kalan 300'ü bulur ve diske kopyalar. Dosyaları
+adına değil içeriğine göre tanır. **Var olan dosyalarını silmez, taşımaz, değiştirmez.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
-  <img src="docs/light.png" alt="Tek kopyalar ekranı: 11 dosyanın tek kopyası var, 32 dosya güvende">
+  <img src="docs/light.png" alt="Ana sayfa: bilgisayar bozulsa kaybolacak dosyalar, türlerine göre">
 </picture>
 
 > [!NOTE]
-> Sürüm 0.10, deneme aşamasında. Önce önemsiz dosyalarla dene ve bir diski yalnızca lastcopy'nin sözüne güvenerek silme.
+> Sürüm 0.11, deneme aşamasında. Önce önemsiz dosyalarla dene ve bir diski yalnızca lastcopy'nin sözüne güvenerek silme.
 
-## Özellikler
+## Nasıl kullanılır
+
+1. **Kontrol et**'e bas. Bilgisayarındaki dosyaların kaçının başka diskte kopyası olmadığını söyler.
+2. Harici diskini tak, **Diskime yedekle**'ye bas ve diski seç. Diskte zaten olanlar atlanır, eksikler kopyalanır.
+
+İlk kontrol her dosyayı okur, büyük diskte uzun sürebilir. Durdurup sonra devam edebilirsin.
+
+## Diğer araçlar
 
 | | |
 |---|---|
@@ -64,12 +71,6 @@ Kurulum dosyası henüz dijital imzalı değil, Windows "bilinmeyen yayımcı" u
 
 Kurulum dosyası [NSIS](https://nsis.sourceforge.io) ile yapılır, komut `installer/lastcopy.nsi` dosyasının başındadır.
 </details>
-
-## İlk kullanım
-
-1. **Bu bilgisayarı tara**'ya bas. İlk tarama her dosyayı okur, büyük diskte uzun sürebilir. Durdurup devam edebilirsin.
-2. Harici diskini tak, **Disk veya klasör ekle** ile onu da ekle.
-3. **Tek kopyalar** sekmesinde yedeği olmayan dosyaları gör, **Yedekle** ile kopyala.
 
 ## Güven
 

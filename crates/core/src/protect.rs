@@ -184,7 +184,7 @@ impl Content {
     }
 }
 
-fn kind_of(path: &str) -> &'static str {
+pub(crate) fn kind_of(path: &str) -> &'static str {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let ext = name.rsplit_once('.').map_or("", |(_, e)| e).to_lowercase();
     match ext.as_str() {

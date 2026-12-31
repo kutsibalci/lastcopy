@@ -7,6 +7,7 @@
 mod backup;
 mod catalog;
 mod compare;
+mod exposure;
 mod health;
 mod jobs;
 mod junk;
@@ -20,6 +21,7 @@ mod volume;
 pub use backup::{BackupMode, BackupPlan, BackupResult};
 pub use catalog::{AddedSource, Catalog, FileEntry, Issue, Overview, Probe, Source, WipeReport};
 pub use compare::{Comparison, Group, Missing};
+pub use exposure::Exposure;
 pub use health::{Damaged, DAMAGED};
 pub use jobs::Job;
 pub use problem::Problem;
@@ -39,4 +41,24 @@ pub fn display_path(path: &std::path::Path) -> String {
 /// Roots to register with [`Catalog::add_personal`] to cover this computer.
 pub fn computer_roots() -> Vec<std::path::PathBuf> {
     volume::computer()
+}
+
+/// A disk that can be unplugged and take a backup.
+#[derive(Debug, Clone)]
+pub struct Drive {
+    pub path: std::path::PathBuf,
+    pub label: Option<String>,
+    pub free: Option<u64>,
+}
+
+/// External disks that are connected right now.
+pub fn external_drives() -> Vec<Drive> {
+    volume::external()
+        .into_iter()
+        .map(|path| Drive {
+            label: volume::volume_of(&path).label,
+            free: fs4::available_space(&path).ok(),
+            path,
+        })
+        .collect()
 }

@@ -9,6 +9,8 @@ let state = null;      // last answer of `home`
 let running = null;    // source being scanned
 let queue = [];        // sources waiting for a scan
 let view = null;       // open tab
+let simple = true;     // the first page, without the other tools
+let news = "";         // what the last backup did
 let choices = [];      // what the compare and backup lists offer
 let target = null;     // chosen backup folder
 let hideJunk = true;   // leave out files made by programs
@@ -75,12 +77,13 @@ function ask({ title, body, yes, no }) {
   $("dBody").replaceChildren(...body);
   $("dNo").textContent = no || "";
   $("dNo").hidden = !no;
-  $("dYes").textContent = yes;
+  $("dYes").textContent = yes || "";
+  $("dYes").hidden = !yes;
   d.returnValue = "";
   d.showModal();
   d.scrollTop = 0;
   const input = $("dBody").querySelector("input");
-  (input || $("dYes")).focus();
+  (input || $(yes ? "dYes" : "dNo")).focus();
   input?.select();
   return new Promise(done => { d.onclose = () => done(d.returnValue === "yes"); });
 }
@@ -182,16 +185,167 @@ async function askPlace(disk, now) {
   refresh();
 }
 
+/** This computer: every folder on the disks that the one-click check added. */
+function mine() {
+  const disks = new Set(state.sources.filter(s => s.personal).map(s => s.disk));
+  return state.sources.filter(s => disks.has(s.disk));
+}
+
+/** One question, one answer, one button. */
+async function drawHome() {
+  const here = mine();
+  const ready = here.length > 0 && here.every(s => s.complete);
+  const d = ready ? await invoke("loss") : null;
+  const lost = d ? d.kinds.reduce((n, k) => n + k.files.total, 0) : 0;
+  const bytes = d ? d.kinds.reduce((n, k) => n + k.bytes, 0) : 0;
+  const others = state.sources.filter(s => !here.includes(s) && s.last_scan);
+  $("home").hidden = !!running;
+  $("home").className = !ready ? "" : lost ? "risk" : "safe";
+  $("homeHead").textContent = !ready ? t.question : !d.total ? t.nothingHere : lost ? t.lose(num(lost), lost === 1) : t.allSafe;
+  const seen = [...new Set(others.map(s => s.disk))];
+  $("homeNote").textContent = !ready ? t.questionNote
+    : news || (!d.total ? "" : lost ? others.length ? t.loseNote(size(bytes)) : t.noDiskYet(size(bytes)) : t.allSafeNote(seen.join(", ")));
+  $("lost").replaceChildren(...(d ? d.kinds : []).map(k => {
+    const row = el("details", {}, el("summary", {},
+      el("span", { className: "name", textContent: t.count[k.kind](num(k.files.total), k.files.total === 1) }),
+      el("span", { className: "size", textContent: size(k.bytes) })));
+    row.ontoggle = () => { if (row.open && row.children.length === 1) row.append(table(k.files)); };
+    return row;
+  }));
+  $("save").hidden = !lost;
+  $("check").textContent = ready ? t.checkAgain : t.check;
+  $("check").className = ready ? "" : "main";
+  const more = [];
+  if (!ready) more.push(para(t.promise, "note"));
+  else {
+    more.push(para(t.lastCheck(ago(Math.min(...here.map(s => s.last_scan)))), "note"));
+    if (d.repeated_bytes >= 1e6) {
+      const open = el("button", { className: "quiet", textContent: t.see });
+      open.onclick = () => openTools("same");
+      more.push(el("p", { className: "note" }, t.extraCopies(size(d.repeated_bytes)) + " ", open));
+    }
+    const bad = await Promise.all([...new Set(here.map(s => s.disk))].map(disk => invoke("issues", { disk })));
+    const rows = bad.flatMap(b => b.rows);
+    const total = bad.reduce((n, b) => n + b.total, 0);
+    if (total) {
+      const row = el("details", {}, el("summary", {}, el("span", { className: "name", textContent: t.unread(num(total)) })));
+      row.ontoggle = () => { if (row.open && row.children.length === 1) row.append(table({ total, rows })); };
+      more.push(row);
+    }
+  }
+  $("homeMore").replaceChildren(...more);
+}
+
+function openTools(tab) {
+  simple = false;
+  if (tab) view = tab;
+  return refresh().catch(fail);
+}
+
+/** Looks for this computer's files, without asking for folders. */
+async function check() {
+  if (running) return;
+  news = "";
+  try {
+    const names = await invoke("add_computer", { label: t.thisPc });
+    await refresh();
+    await scanAll([...new Set([...names, ...mine().map(s => s.name)])]);
+  } catch (e) { fail(e); }
+}
+
+/** Lets the user choose a connected disk. Null when they give up. */
+async function chooseDrive() {
+  let picked = null;
+  const list = el("div", { className: "drives" });
+  const close = value => { picked = value; $("dialog").close("yes"); };
+  let shown = "";
+  const draw = async () => {
+    const all = await invoke("drives");
+    if (JSON.stringify(all) === shown) return;
+    shown = JSON.stringify(all);
+    list.replaceChildren(...all.map(d => {
+      const b = el("button", { type: "button", className: "drive" },
+        el("strong", { textContent: d.label ? `${d.label} (${d.path})` : d.path }),
+        el("small", { textContent: d.free == null ? "" : t.planFree(size(d.free)) }));
+      b.onclick = () => close({ drive: d });
+      return b;
+    }));
+    if (!all.length) list.replaceChildren(para(t.plugDisk));
+  };
+  await draw();
+  // A disk that is plugged in now appears by itself.
+  const timer = setInterval(() => draw().catch(() => {}), 2500);
+  const other = el("button", { type: "button", className: "quiet", textContent: t.otherFolder });
+  other.onclick = () => close({ folder: true });
+  await ask({ title: t.whichDisk, body: [list, el("div", {}, other)], no: t.cancel });
+  clearInterval(timer);
+  if (!picked) return null;
+  return picked.drive ? invoke("use_drive", { path: picked.drive.path }) : invoke("pick_target");
+}
+
+/** Copies what no other disk holds to a disk that the user chooses. */
+async function saveToDisk() {
+  if (running) return;
+  try {
+    const to = await chooseDrive();
+    if (!to) return;
+    const sources = mine().map(s => s.name);
+    const args = { sources, target: to.path, mode: "missing" };
+    if ((await invoke("plan", args)).same_disk) {
+      return await ask({ title: t.errTitle, body: [para(t.planSame)], yes: t.ok });
+    }
+    // The disk is read first: what is on it already needs no copy.
+    if (!to.covered_by) {
+      const taken = new Set(state.sources.map(s => s.disk));
+      const name = to.label || to.path;
+      let disk = to.known_disk || name;
+      for (let n = 2; !to.known_disk && taken.has(disk); n++) disk = `${name} ${n}`;
+      to.covered_by = await invoke("add", { path: to.path, disk });
+    }
+    await refresh();
+    const hourAgo = Date.now() / 1000 - 3600;
+    const old = mine().filter(s => !(s.last_scan > hourAgo)).map(s => s.name);
+    if (!await scanAll([...old, to.covered_by])) return;
+    const disk = state.sources.find(s => s.name === to.covered_by).disk;
+    const p = await invoke("plan", args);
+    if (!p.files) return;
+    if (p.free != null && p.free < p.bytes) {
+      return await ask({ title: t.errTitle, body: [para(t.planSpace), para(`${t.need(size(p.bytes))} ${t.planFree(size(p.free))}`, "note")], yes: t.ok });
+    }
+    const body = [para(`${disk}, ${size(p.bytes)}`), para(t.backupLead, "note")];
+    if (await ask({ title: t.copyThese(num(p.files), p.files === 1), body, yes: t.copyNow, no: t.cancel })) await copyMissing(args, disk, to.covered_by);
+  } catch (e) { fail(e); }
+}
+
+async function copyMissing(args, disk, place) {
+  begin("backup", t.copyingTo(disk));
+  let done, problem;
+  try { done = await invoke("backup", { ...args, disk }); } catch (e) { problem = e; }
+  end();
+  if (problem) {
+    await refresh();
+    if (problem.code !== "cancelled") fail(problem);
+    return;
+  }
+  // Reading the copies back is what makes them count.
+  if (!await scanAll([place])) return;
+  news = done.copied ? t.copied(num(done.copied), disk, done.copied === 1) : "";
+  await refresh();
+  if (done.failed.total) await ask({ title: t.failed(num(done.failed.total)), body: [table(done.failed)], yes: t.ok });
+}
+
 async function refresh() {
   state = await invoke("home", { all: !hideJunk });
   const disks = drawDisks();
   const any = state.sources.length > 0;
-  $("welcome").hidden = any;
-  $("work").hidden = !any;
-  $("add").hidden = $("disksHead").hidden = !any;
-  $("pc").hidden = !any || state.sources.some(s => s.personal);
-  if (!any) return;
-
+  $("tools").hidden = !any;
+  if (!any) simple = true;
+  document.body.classList.toggle("simple", simple);
+  $("pc").hidden = state.sources.some(s => s.personal);
+  if (simple) {
+    await drawHome();
+    return drawPending();
+  }
   view ??= state.rules ? "protect" : "single";
   drawChoices(disks);
   drawSummary(disks);
@@ -394,7 +548,7 @@ async function pickTarget() {
 }
 
 const backupArgs = () => ({ sources: chosen("bakFrom").names, target: target.path,
-  exact: document.querySelector("[name=how]:checked").value === "exact" });
+  mode: document.querySelector("[name=how]:checked").value });
 
 /** Unfinished work, with a button that wakes up when the disk is there. */
 let pendingTimer = 0;
@@ -433,11 +587,20 @@ async function resumeBackup(b) {
     target = await invoke("job_target", { id: b.id });
   } catch (e) { return fail(e); }
   target.known_disk = b.disk;
+  if (b.mode === "missing") {
+    try {
+      const place = target.covered_by || await invoke("add", { path: target.path, disk: b.disk });
+      await refresh();
+      return await copyMissing({ sources: b.sources, target: target.path, mode: b.mode }, b.disk, place);
+    } catch (e) { return fail(e); }
+  }
+  simple = false;
+  await refresh();
   const pick = choices.find(c => c.names.length === b.sources.length && c.names.every(n => b.sources.includes(n)));
   if (pick) $("bakFrom").value = pick.label;
-  document.querySelector(`[name=how][value=${b.exact ? "exact" : "one"}]`).checked = true;
+  document.querySelector(`[name=how][value=${b.mode}]`).checked = true;
   await show("backup");
-  await prepare({ sources: b.sources, target: target.path, exact: b.exact });
+  await prepare({ sources: b.sources, target: target.path, mode: b.mode });
 }
 
 async function prepare(resumed) {
@@ -463,7 +626,7 @@ async function prepare(resumed) {
   if (!full) {
     const go = el("button", { className: "main", textContent: t.start, id: "bakStart" });
     go.onclick = () => runBackup(args);
-    if (p.files || args.exact) parts.push(el("div", {}, go));
+    if (p.files || args.mode === "exact") parts.push(el("div", {}, go));
   }
   parts.push(...section(t.planBad(num(p.issues.total)), p.issues));
   out.replaceChildren(...parts);
@@ -557,16 +720,6 @@ async function add() {
   } catch (e) { fail(e); }
 }
 
-/** Adds the drives of this computer without asking for folders. */
-async function addComputer() {
-  try {
-    const names = await invoke("add_computer", { label: t.thisPc });
-    view = "same";
-    await refresh();
-    enqueue(names);
-  } catch (e) { fail(e); }
-}
-
 function enqueue(names) {
   queue.push(...names.filter(n => n !== running && !queue.includes(n)));
   drawDisks();
@@ -580,7 +733,7 @@ function begin(name, title) {
   track = [];
   $("bar").removeAttribute("value");
   $("scan").hidden = false;
-  $("pending").hidden = true;
+  $("pending").hidden = $("home").hidden = true;
   drawDisks();
   $("cmpGo").disabled = $("bakGo").disabled = $("bakPick").disabled = $("hltGo").disabled = true;
 }
@@ -593,7 +746,7 @@ function end() {
 async function scanOne(name, full = false) {
   const src = state.sources.find(s => s.name === name);
   if (!src) return false;
-  begin(name, t.scanning(src.root));
+  begin(name, !simple ? t.scanning(src.root) : mine().includes(src) ? t.checkingPc : t.checkingDisk(src.disk));
   let problem = null;
   try { await invoke("scan", { name, accept: false, full }); } catch (e) { problem = e; }
   if (problem && ["wrong_disk", "mostly_gone"].includes(problem.code)) {
@@ -637,8 +790,11 @@ function setLang(next) {
   $("search").placeholder = t.search;
   $("search").setAttribute("aria-label", t.search);
   $("filter").setAttribute("aria-label", t.show);
-  $("lang").textContent = t.other;
-  $("lang").lang = lang === "tr" ? "en" : "tr";
+  for (const b of [$("lang"), $("lang2")]) {
+    b.textContent = t.other;
+    b.lang = lang === "tr" ? "en" : "tr";
+  }
+  news = "";
   return refresh().catch(fail);
 }
 
@@ -676,8 +832,11 @@ window.__TAURI__.event.listen("scan", ({ payload: p }) => {
     $("scanText").textContent = t.reading(num(p.files_done), num(p.files_total), size(p.bytes_done), size(p.bytes_total));
   }
 });
-$("add").onclick = $("add2").onclick = add;
-$("pc").onclick = $("pc2").onclick = addComputer;
+$("add").onclick = add;
+$("pc").onclick = $("check").onclick = check;
+$("save").onclick = saveToDisk;
+$("tools").onclick = () => openTools();
+$("back").onclick = () => { simple = true; news = ""; refresh().catch(fail); };
 for (const box of document.querySelectorAll(".junk input")) box.onchange = () => {
   hideJunk = box.checked;
   try { localStorage.setItem("hideJunk", hideJunk ? "yes" : "no"); } catch {}
@@ -699,5 +858,5 @@ $("bakPick").onclick = pickTarget;
 $("bakGo").onclick = () => prepare();
 $("bakFrom").onchange = () => $("bakOut").replaceChildren();
 for (const h of document.querySelectorAll("[name=how]")) h.onchange = () => $("bakOut").replaceChildren();
-$("lang").onclick = () => setLang(lang === "tr" ? "en" : "tr");
+$("lang").onclick = $("lang2").onclick = () => setLang(lang === "tr" ? "en" : "tr");
 setLang(lang);

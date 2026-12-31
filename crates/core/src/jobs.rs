@@ -64,7 +64,11 @@ impl Catalog {
                 sources.join("\n"),
                 text,
                 disk,
-                mode == BackupMode::Exact,
+                match mode {
+                    BackupMode::OneOfEach => 0,
+                    BackupMode::Exact => 1,
+                    BackupMode::Missing => 2,
+                },
                 token,
                 volume
             ],
@@ -94,7 +98,7 @@ impl Catalog {
             "SELECT id, sources, target, disk, exact, token, volume FROM jobs ORDER BY id",
         )?;
         let rows = q.query_map([], |r| {
-            let exact: bool = r.get(4)?;
+            let mode: i64 = r.get(4)?;
             Ok(Job {
                 id: r.get(0)?,
                 sources: r
@@ -104,10 +108,10 @@ impl Catalog {
                     .collect(),
                 target: PathBuf::from(r.get::<_, String>(2)?),
                 disk: r.get(3)?,
-                mode: if exact {
-                    BackupMode::Exact
-                } else {
-                    BackupMode::OneOfEach
+                mode: match mode {
+                    0 => BackupMode::OneOfEach,
+                    1 => BackupMode::Exact,
+                    _ => BackupMode::Missing,
                 },
                 token: r.get(5)?,
                 volume: r.get(6)?,

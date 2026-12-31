@@ -34,6 +34,28 @@ pub fn computer() -> Vec<PathBuf> {
         .collect()
 }
 
+/// External disks, where the system mounts them.
+#[cfg(target_os = "linux")]
+pub fn external() -> Vec<PathBuf> {
+    crate::linux::mounts()
+        .into_iter()
+        .map(|m| m.point)
+        .filter(|p| p.starts_with("/media") || p.starts_with("/run/media"))
+        .collect()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn external() -> Vec<PathBuf> {
+    let Ok(dir) = std::fs::read_dir("/Volumes") else {
+        return Vec::new();
+    };
+    // The system disk is a link here.
+    dir.flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect()
+}
+
 #[cfg(target_os = "linux")]
 fn spins(root: &Path) -> Option<bool> {
     crate::linux::spins(&volume_of(root).device?)
@@ -80,7 +102,7 @@ pub fn relocate(_root: &Path, _serial: &str) -> Option<PathBuf> {
 #[cfg(windows)]
 use windows::spins;
 #[cfg(windows)]
-pub use windows::{computer, relocate, volume_of};
+pub use windows::{computer, external, relocate, volume_of};
 
 #[cfg(windows)]
 mod windows {
@@ -222,10 +244,7 @@ mod windows {
         Some(device.BusType == BusTypeUsb)
     }
 
-    /// The built-in drives. External ones are added by the user, who knows
-    /// which of them are backups.
-    pub fn computer() -> Vec<PathBuf> {
-        const DRIVE_FIXED: u32 = 3;
+    fn drives(keep: impl Fn(u32, &[u16]) -> bool) -> Vec<PathBuf> {
         // SAFETY: no arguments.
         let drives = unsafe { GetLogicalDrives() };
         (0..26u8)
@@ -234,10 +253,26 @@ mod windows {
             .filter(|root| {
                 let mount = wide(root);
                 // SAFETY: mount is NUL-terminated.
-                (unsafe { GetDriveTypeW(mount.as_ptr()) }) == DRIVE_FIXED
-                    && is_usb(&mount) != Some(true)
+                keep(unsafe { GetDriveTypeW(mount.as_ptr()) }, &mount)
             })
             .collect()
+    }
+
+    const REMOVABLE: u32 = 2;
+    const FIXED: u32 = 3;
+
+    /// The built-in drives. External ones are added by the user, who knows
+    /// which of them are backups.
+    pub fn computer() -> Vec<PathBuf> {
+        drives(|kind, mount| kind == FIXED && is_usb(mount) != Some(true))
+    }
+
+    /// USB disks and sticks with a readable file system.
+    pub fn external() -> Vec<PathBuf> {
+        drives(|kind, mount| {
+            (kind == REMOVABLE || (kind == FIXED && is_usb(mount) == Some(true)))
+                && serial_and_label(mount).0.is_some()
+        })
     }
 
     /// Whether a disk has moving parts. None for USB, whose adapters often

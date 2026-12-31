@@ -1,6 +1,21 @@
 # Değişiklikler / Changelog
 
-## 0.10.0
+## 0.11.0
+
+- **Sade açılış:** "Bilgisayarın bugün bozulsa hangi dosyaların gider?" Tek düğmeyle kontrol eder, sonucu fotoğraf, video
+  ve belge sayısıyla gösterir.
+- **Diskime yedekle:** takılı diskleri listeler, diskte zaten olanları bulur, yalnızca eksikleri kopyalar.
+- Karşılaştırma, kurallar, sağlık kontrolü ve diğerleri **Diğer araçlar** altında.
+- **Bu bilgisayarı tara:** klasör seçmeden bütün bilgisayara bakar. Windows, programlar ve verileri (AppData) atlanır.
+- **Önemsiz dosyaları gizle:** derleme çıktıları, önbellek ve geçici dosyalar listelerde görünmez.
+
+Güncellemek için `lastcopy-kurulum.exe` dosyasını indirip çalıştır ve "Yeniden kur" de. Kayıtların kalır.
+
+A much simpler first page: it answers which files you would lose if your computer broke today, and copies the missing
+ones to your disk. Everything else is under "Other tools". To update, download and run `lastcopy-kurulum.exe` and choose
+"Install again".
+
+## 0.10.0 (yayınlanmadı / not released)
 
 - **Bu bilgisayarı tara:** klasör seçmeden bütün bilgisayarı tarar, dosyaların kaç yerde durduğunu gösterir. Windows,
   programlar ve program verileri (AppData) atlanır. USB diskleri kendin eklersin.
